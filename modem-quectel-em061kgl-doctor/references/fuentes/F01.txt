@@ -1,0 +1,130 @@
+Si el modem se encuentra en composiciń RmNet, es decir, en usbmodenet 0, sin 
+
+Hacer un reset de fábrica no toca usbnet
+
+
+
+
+
+que el módulo quedó en composición RmNet sin puerto AT,
+     para que den el procedimiento de recuperación oficial o sustituyan el módulo.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+› Mira si este artículo te ayuda a conectar la wwan y poder usarla como un adaptador de red, en el modo RmNet en el que se encuentra ahora:
+  https://techship.com/support/faq/example-on-how-to-establish-a-data-connection-with-telit-fn980-series-in-linux-using-qmi-rmnet-and-usb-interface/
+
+
+
+
+
+Sí, el artículo sirve — y lo he aplicado. Pero daba por hecho un paso previo que aquí faltaba, y al final se topa con un bloqueo distinto.
+
+  Lo que he conseguido (antes no existía nada):
+
+  El kernel no tenía 2c7c:6008 en la tabla de qmi_wwan, así que el interfaz RmNet estaba sin driver. Además, al enlazarlo por ID dinámico el kernel no
+  aplica el quirk DTR de Quectel, y sin DTR el módulo ignora todo el QMI (era el "Transaction timed out" en cada qmicli).
+
+  modprobe qmi_wwan
+  echo "2c7c 6008 ff" > /sys/bus/usb/drivers/qmi_wwan/new_id
+  # + SET_CONTROL_LINE_STATE (DTR) por usbfs sobre el interfaz 0
+
+  Resultado: /dev/cdc-wdm1 + wwan0 (ya en raw-ip), QMI responde, y ModemManager detecta el módem completo: Quectel EM061K-GL, FW
+  EM061KGLAAR01A02M2G_01.015, IMEI, bandas, y la SIM lista con PIN desactivado.
+
+  Dónde se atasca, y no es culpa del artículo:
+
+  La radio está en low-power y cualquier --dms-set-operating-mode se rechaza con error 47 — incluso poner low-power, que ya está puesto. No es que falle
+  "encender": el firmware rechaza el mensaje entero. Eso es el bloqueo FCC/DPR de Lenovo (por eso el binario de Lenovo enlaza libmodemauth.so + libcrypto:
+  exige autenticación antes de permitir la radio).
+
+  Descargué la herramienta oficial lenovo-wwan-unlock y tiene un script exactamente para 2c7c:6008 → "Quectel EM061K FCC Lock Mechanism". Pero el binario
+  desbloquea por MBIM (init_modemauth_srvc_mbim, /dev/wwan0mbim0). Lo instalé en /opt/fcc_lenovo y lo ejecuté: se queda en su bucle "Retrying to check, if 
+  MBIM device is ready" y nunca termina.
+
+  El nudo: la composición de fábrica de este módulo en ThinkPad es MBIM (if0+if1) + if2. La tuya ahora es RmNet (if0) + GPS (if2) con bNumInterfaces=2 y el
+  interfaz 1 ausente — es decir, alguien ejecutó AT+QCFG="usbnet",0. Al perder MBIM se perdió también el único canal AT que tenías (mbimcli 
+  --quectel-set-command='at,...', que está en tu historial). No hay puerto AT ni DIAG: comprobé que el interfaz "GPS" solo tiene un endpoint de
+  interrupción, así que option tampoco puede darte un ttyUSB. Y el servicio QMI at (0x08) que expone el módulo es ATCoP (el módem reenvía AT al host), no
+  sirve para inyectarlos; el --atr-send de libqmi devuelve InvalidServiceType.
+
+  Así que en modo RmNet no se puede completar el artículo, no por el QMUX sino porque la radio no se puede encender. Hay que volver a MBIM primero — que es
+  justo lo que ya intuías con el plan de Windows + QSwitchPortTool.
+
+  Nota: dejé /opt/fcc_lenovo instalado (te hará falta cuando recuperes MBIM) y el enlace qmi_wwan+DTR está activo pero se pierde al reiniciar o replug.
+
+  Fuentes: lenovo-wwan-unlock (https://github.com/lenovo/lenovo-wwan-unlock) · EM061K-GL sin ttyUSB (foro Quectel)
+  (https://forums.quectel.com/t/no-ttyusb-for-em061k-gl-with-kernel-v6-8/43349) · ThinkPad mobile Internet (ArchWiki)
+  (https://wiki.archlinux.org/title/ThinkPad_mobile_Internet)
+  
+  
+  
+  
+  Vamos con las dos cosas. Primero el reset de fábrica por QMI:
+
+● ¡Ha funcionado! — es la única escritura DMS que el firmware acepta. Pide ciclo de alimentación. Voy a forzar una re enumeración para ver si cambia la composición:
+
+
+
+
+
+ 1. Reset de fábrica QMI — funcionó
+
+  $ qmicli -p -d /dev/cdc-wdm1 --dms-restore-factory-defaults=000000
+  [/dev/cdc-wdm1] Factory defaults restored
+  Device needs to get power-cycled for reset to take effect.
+
+  Es la única escritura DMS que el firmware acepta — todas las demás (set-operating-mode con cualquier valor, set-fcc-authentication,
+  get-supported-messages) las rechaza. Buena señal.
+
+  Forcé una re-enumeración USB (echo 0/1 > /sys/bus/usb/devices/3-4/authorized) y la composición sigue siendo RmNet: el módulo no se reinicia con eso. Y
+  desde el reset ya no contesta a QMI ni con el DTR puesto — está esperando el corte de alimentación.
+
+  Tienes que hacer un apagado completo (poweroff, no reiniciar) para que la ranura M.2 pierda alimentación. Al encender, mira:
+
+  lsusb -d 2c7c:6008 -v | grep -E "bNumInterfaces|iConfiguration|bInterfaceClass|iInterface"
+
+  Si la interfaz 0 pasa a clase 02 (MBIM), el reset devolvió la composición de fábrica y estamos dentro: ModemManager + el desbloqueo FCC de Lenovo (ya
+  desplegado en /opt/fcc_lenovo). Si sigue RmNet ff/ff/ff, es que el reset no toca usbnet y quedan las otras vías.
+
+  2. Persistencia — instalada y probada
+
+  ┌────────────────────────────────────────┬──────────────────────────────────────────────────┐
+  │                Fichero                 │                     Función                      │
+  ├────────────────────────────────────────┼──────────────────────────────────────────────────┤
+  │ /usr/local/sbin/em061k-usb-dtr         │ Manda SET_CONTROL_LINE_STATE (DTR) por usbfs     │
+  ├────────────────────────────────────────┼──────────────────────────────────────────────────┤
+  │ /usr/local/sbin/em061k-qmi-setup       │ Orquesta: new_id → unbind → DTR → bind           │
+  ├────────────────────────────────────────┼──────────────────────────────────────────────────┤
+  │ /etc/systemd/system/em061k-qmi.service │ oneshot, Before=ModemManager.service, habilitado │
+  ├────────────────────────────────────────┼──────────────────────────────────────────────────┤
+  │ /etc/udev/rules.d/99-em061k-qmi.rules  │ Lo dispara al conectarse el 2c7c:6008            │
+  └────────────────────────────────────────┴──────────────────────────────────────────────────┘
+
+  Lo probé de punta a punta antes del reset: QMI mudo → systemctl start em061k-qmi.service → em061k-qmi: qmi_wwan enlazado a 3-4:1.0 con DTR activo → QMI
+  respondiendo. Ahora mismo el script hace su parte correctamente pero el módem no contesta, por lo del punto 1.
+
+  Le puse dos salvaguardas: fija power/control=on (un autosuspend perdería el DTR) y se autodesactiva si la interfaz 0 deja de ser clase ff — o sea, cuando
+  vuelva MBIM no estorbará, porque de eso ya se encarga el kernel solo.
+
+  3. proceso.md
+
+  En <RUTA_PROYECTO>/proceso.md (281 líneas): diagnóstico de las dos capas del problema (PID ausente en qmi_wwan + quirk DTR no aplicado por
+  new_id), contenido y lógica de cada fichero, cómo verificar, cómo deshacerlo todo, el estado del bloqueo FCC/DPR con las vías ya descartadas, y el paso
+  pendiente.
+
+  [Nota sobre plantillas de directivas locales del entorno de trabajo omitida
+  en la copia distribuible por no aportar información técnica del módem.]
+
+

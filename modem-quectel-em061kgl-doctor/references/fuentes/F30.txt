@@ -1,0 +1,25 @@
+[Unit]
+SourcePath=/usr/bin/mbimd
+Description=QTI Mobile Broadband Service
+After=data.mount usb.service diag-router.service
+DefaultDependencies=no
+
+[Service]
+Restart=always
+ExecStartPre=/etc/init.d/start_qlog start
+ExecStartPre=start-stop-daemon -S -b -a /usr/bin/qxdm.sh
+ExecStart=/usr/bin/mbimd
+ExecStartPost=+-chown -h radio.radio /dev/mhi_pipe_12
+ExecStartPost=+-chown -h radio.radio /dev/mhi_ctrl
+ExecStartPost=+-chown -h radio.radio /dev/smdcntl0
+ExecStartPost=+-chown -h radio.radio /dev/android_mbim
+ExecStartPost=+-chown -h radio.radio /dev/ipa
+
+# jerry.meng, providing privilege for mbimd to write /dev/ttyMSM0 
+# User=radio
+# Group=radio
+# AmbientCapabilities=CAP_BLOCK_SUSPEND
+SupplementaryGroups=diag system kmsg wakelock
+
+[Install]
+WantedBy=local-fs.target

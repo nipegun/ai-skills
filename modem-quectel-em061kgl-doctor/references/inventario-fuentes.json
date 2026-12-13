@@ -1,0 +1,1026 @@
+{
+  "fecha_revision": "2026-12-13",
+  "alcance": "Los 41 archivos textuales/de código del corpus (tanda inicial F01–F18 y ampliación F19–F41 con auditoría 01.017, Windows 11 OEM, adaptador USB y reversing 01.015), más metadatos y hashes públicos de los binarios/PDF inspeccionados.",
+  "estado_migracion": "completa",
+  "nota_cobertura": "Todas las líneas, secciones y funciones del corpus están preservadas y mapeadas. Credenciales parametrizadas; cuatro originales privados/de directivas conservados. Orígenes técnicos retirados tras verificar cada integración.",
+  "recuento": {
+    "archivos": 41,
+    "bytes": 521302,
+    "lineas": 12501,
+    "por_tipo": {
+      "documentacion": 28,
+      "codigo": 9,
+      "credenciales": 1,
+      "reglas": 3
+    }
+  },
+  "fuentes": [
+    {
+      "identificador": "F01",
+      "ruta": "Info.txt",
+      "bytes": 8236,
+      "lineas": 130,
+      "sha256": null,
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "historial_con_estados_de_sesion",
+      "temas_destino_propuestos": [
+        "historial-y-vias-descartadas",
+        "diagnostico-usb-qmi-dtr"
+      ],
+      "copia_integrada": "references/fuentes/F01.txt",
+      "sha256_integrado": "4b2cf801135b1d9fae43ba3461eb33c3b0aba705450ac51f2abad72f73545182",
+      "lineas_integradas": 130,
+      "anonimizado": true,
+      "estado_origen": "retirado_tras_verificacion",
+      "redacciones": [
+        {
+          "linea": 123,
+          "campo": "ruta_local",
+          "sustitucion": "<RUTA_PROYECTO>"
+        },
+        {
+          "linea": 127,
+          "campo": "directivas_locales",
+          "sustitucion": "[Nota omitida]"
+        }
+      ]
+    },
+    {
+      "identificador": "F02",
+      "ruta": "proceso.md",
+      "bytes": 12788,
+      "lineas": 321,
+      "sha256": null,
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "referencia_con_anotaciones_y_copia_anonimizada",
+      "temas_destino_propuestos": [
+        "diagnostico-usb-qmi-dtr",
+        "historial-y-vias-descartadas"
+      ],
+      "contiene_credenciales_literales": true,
+      "valores_privados_incluidos_en_inventario": false,
+      "copia_integrada": "references/fuentes/F02.txt",
+      "sha256_integrado": "99b794cb5d037ab97375b9a4b0df07ee88c544fc96446b2de08012858473baf2",
+      "lineas_integradas": 321,
+      "anonimizado": true,
+      "estado_origen": "retirado_tras_verificacion",
+      "redacciones": [
+        {
+          "linea": 282,
+          "campo": "PIN2",
+          "sustitucion": "<PIN2>"
+        },
+        {
+          "linea": 290,
+          "campo": "identificadores_vm",
+          "sustitucion": "<VM_WINDOWS>/<SNAPSHOT_PREVIO>"
+        }
+      ]
+    },
+    {
+      "identificador": "F03",
+      "ruta": "EM061K-GL_En-RmNet_Enlazar-driver-Y-DTR-exponiendo-puerto-QMI.sh",
+      "bytes": 8085,
+      "lineas": 231,
+      "sha256": null,
+      "tipo": "codigo",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "preservar_fuente_y_adaptar_antes_de_uso_operativo",
+      "temas_destino_propuestos": [
+        "diagnostico-usb-qmi-dtr",
+        "scripts"
+      ],
+      "copia_integrada": "references/fuentes/F03.txt",
+      "sha256_integrado": "580970db5869b49cea75a49a672d66ab172fc00aa1dde6427c28c0a3e4b462bc",
+      "lineas_integradas": 231,
+      "anonimizado": true,
+      "estado_origen": "retirado_tras_verificacion",
+      "redacciones": [
+        {
+          "linea": 172,
+          "campo": "ruta_local",
+          "sustitucion": "file:///usr/local/share/doc/em061k-qmi/proceso.md"
+        }
+      ]
+    },
+    {
+      "identificador": "F04",
+      "ruta": "Investigación-Windows.md",
+      "bytes": 45075,
+      "lineas": 1070,
+      "sha256": null,
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "referencia_transversal_con_diferencias_registradas",
+      "temas_destino_propuestos": [
+        "windows-y-herramientas-oem",
+        "reversing-y-limites-de-acceso",
+        "firmware-sahara-firehose",
+        "historial-y-vias-descartadas"
+      ],
+      "copia_integrada": "references/fuentes/F04.txt",
+      "sha256_integrado": "1f9a342b83ab90eaba37d90e3c5ec1f0c194705259d773c06a296b0106d2a4f3",
+      "lineas_integradas": 1070,
+      "anonimizado": true,
+      "estado_origen": "retirado_tras_verificacion",
+      "redacciones": [
+        {
+          "linea": 805,
+          "campo": "hash_compilacion_local",
+          "sustitucion": "<HASH_COMPILACION_LOCAL_OMITIDO>"
+        },
+        {
+          "linea": 1028,
+          "campo": "ruta_y_timestamp_local",
+          "sustitucion": "DIRECTORIO_DRIVERS_WINDOWS / QSwitchPortTool_x64.log"
+        }
+      ]
+    },
+    {
+      "identificador": "F05",
+      "ruta": "Nuevo Documento de texto (2).txt",
+      "bytes": 10483,
+      "lineas": 207,
+      "sha256": "0fb8d9817f982c7a6c016ad6c10dd662d9075ce15a565771a5ac510d85f6d45e",
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "historial_con_evolucion_de_hipotesis",
+      "temas_destino_propuestos": [
+        "historial-y-vias-descartadas",
+        "reversing-y-limites-de-acceso"
+      ],
+      "copia_integrada": "references/fuentes/F05.txt",
+      "sha256_integrado": "0fb8d9817f982c7a6c016ad6c10dd662d9075ce15a565771a5ac510d85f6d45e",
+      "lineas_integradas": 207,
+      "anonimizado": false,
+      "estado_origen": "retirado_tras_verificacion"
+    },
+    {
+      "identificador": "F06",
+      "ruta": "Debian/DesbloqueoYActivaciónDeWWAN0EnDebian.md",
+      "bytes": 39432,
+      "lineas": 813,
+      "sha256": null,
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "procedimientos_y_estados_historicos_contextualizados",
+      "temas_destino_propuestos": [
+        "mbim-sim-fcc-datos",
+        "diagnostico-usb-qmi-dtr",
+        "historial-y-vias-descartadas"
+      ],
+      "copia_integrada": "references/fuentes/F06.txt",
+      "sha256_integrado": "1e9b7bd6f3f61c1dbf74a7fa3fc86bf2502e80969033fc7538204e5a062bf636",
+      "lineas_integradas": 813,
+      "anonimizado": true,
+      "estado_origen": "retirado_tras_verificacion",
+      "redacciones": [
+        {
+          "linea": 17,
+          "campo": "perfiles_operadora",
+          "sustitucion": "<PERFIL_GSM_1>/<PERFIL_GSM_2>"
+        },
+        {
+          "linea": 680,
+          "campo": "ruta_drivers_local",
+          "sustitucion": "<DIRECTORIO_DRIVERS_WINDOWS>"
+        },
+        {
+          "linea": 696,
+          "campo": "hash_archivo_privado",
+          "sustitucion": "(hash privado omitido)"
+        }
+      ]
+    },
+    {
+      "identificador": "F07",
+      "ruta": "Debian/ProgresoDebianRmNetYCosasPorHacer.md",
+      "bytes": 37967,
+      "lineas": 847,
+      "sha256": null,
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "referencia_con_pendientes_y_resultados_conciliados",
+      "temas_destino_propuestos": [
+        "diagnostico-usb-qmi-dtr",
+        "mbim-sim-fcc-datos",
+        "reversing-y-limites-de-acceso",
+        "historial-y-vias-descartadas"
+      ],
+      "copia_integrada": "references/fuentes/F07.txt",
+      "sha256_integrado": "dc66e7ee6593be6bf8c81dae50381915f4418cb75ae5eb804a4ad01e59b1ef10",
+      "lineas_integradas": 847,
+      "anonimizado": true,
+      "estado_origen": "retirado_tras_verificacion",
+      "redacciones": [
+        {
+          "linea": 378,
+          "campo": "usuario_local",
+          "sustitucion": "<USUARIO>"
+        }
+      ]
+    },
+    {
+      "identificador": "F08",
+      "ruta": "Debian/ReflasheoEM061KGLDesdeDebian.md",
+      "bytes": 26791,
+      "lineas": 542,
+      "sha256": null,
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "conservar_auditoria_tablas_y_limites_completos",
+      "temas_destino_propuestos": [
+        "firmware-sahara-firehose"
+      ],
+      "copia_integrada": "references/fuentes/F08.txt",
+      "sha256_integrado": "d628db78ed7185b3b12844eef648874c94b89c477eb419c9b4beb6d03f16a0fd",
+      "lineas_integradas": 542,
+      "anonimizado": true,
+      "estado_origen": "retirado_tras_verificacion",
+      "redacciones": [
+        {
+          "linea": 87,
+          "campo": "usuario_local",
+          "sustitucion": "<USUARIO>"
+        }
+      ]
+    },
+    {
+      "identificador": "F09",
+      "ruta": "Debian/RegistroOperativoReflasheoEM061KGL-2026-08-16.md",
+      "bytes": 9946,
+      "lineas": 229,
+      "sha256": null,
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "registro_historico_sin_transferencia_de_autorizaciones",
+      "temas_destino_propuestos": [
+        "firmware-sahara-firehose",
+        "historial-y-vias-descartadas"
+      ],
+      "copia_integrada": "references/fuentes/F09.txt",
+      "sha256_integrado": "1f9459e9d29014a19a0f9e15e52d603e1d8c7f85a3c22b6390e0add8e545b3a2",
+      "lineas_integradas": 229,
+      "anonimizado": true,
+      "estado_origen": "retirado_tras_verificacion",
+      "redacciones": [
+        {
+          "linea": 19,
+          "campo": "usuario_local",
+          "sustitucion": "<USUARIO>"
+        },
+        {
+          "linea": 54,
+          "campo": "telemetria_sesion",
+          "sustitucion": "<ESPACIO_SUFICIENTE_VERIFICADO>/<NIVEL_BATERIA>"
+        },
+        {
+          "linea": 140,
+          "campo": "hash_compilacion_local",
+          "sustitucion": "<HASH_COMPILACION_LOCAL_OMITIDO>"
+        }
+      ]
+    },
+    {
+      "identificador": "F10",
+      "ruta": "Debian/sonda-qcdm-em061k.py",
+      "bytes": 7956,
+      "lineas": 234,
+      "sha256": "6dacc1a9f8e80d32f32f77638d024dbc8c1cb6e49c8da2330a88370c26a04d82",
+      "tipo": "codigo",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "fuente_historica_con_crc_y_parseo_reutilizables_tras_revision",
+      "temas_destino_propuestos": [
+        "reversing-y-limites-de-acceso",
+        "historial-y-vias-descartadas"
+      ],
+      "copia_integrada": "references/fuentes/F10.txt",
+      "sha256_integrado": "6dacc1a9f8e80d32f32f77638d024dbc8c1cb6e49c8da2330a88370c26a04d82",
+      "lineas_integradas": 234,
+      "anonimizado": false,
+      "estado_origen": "retirado_tras_verificacion"
+    },
+    {
+      "identificador": "F11",
+      "ruta": "Debian/entrar-edl-em061k.py",
+      "bytes": 6928,
+      "lineas": 195,
+      "sha256": "0f8045d6d61d8b29f1f1aae375260085d3b1865ce05ca55f8453e98835f071de",
+      "tipo": "codigo",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "archivar_intento_fallido_sin_promocion_operativa",
+      "temas_destino_propuestos": [
+        "firmware-sahara-firehose",
+        "historial-y-vias-descartadas"
+      ],
+      "copia_integrada": "references/fuentes/F11.txt",
+      "sha256_integrado": "0f8045d6d61d8b29f1f1aae375260085d3b1865ce05ca55f8453e98835f071de",
+      "lineas_integradas": 195,
+      "anonimizado": false,
+      "estado_origen": "retirado_tras_verificacion"
+    },
+    {
+      "identificador": "F12",
+      "ruta": "Debian/prueba-arranque-mbim-em061k.py",
+      "bytes": 12455,
+      "lineas": 347,
+      "sha256": "12680f4b948930b32d23564ed1290be2f6c846bb15bfeab36a898ef024c53112",
+      "tipo": "codigo",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "archivar_prueba_mbim_qdu_por_mi02",
+      "temas_destino_propuestos": [
+        "diagnostico-usb-qmi-dtr",
+        "reversing-y-limites-de-acceso",
+        "historial-y-vias-descartadas"
+      ],
+      "copia_integrada": "references/fuentes/F12.txt",
+      "sha256_integrado": "12680f4b948930b32d23564ed1290be2f6c846bb15bfeab36a898ef024c53112",
+      "lineas_integradas": 347,
+      "anonimizado": false,
+      "estado_origen": "retirado_tras_verificacion"
+    },
+    {
+      "identificador": "F13",
+      "ruta": "Debian/prueba-temporal-ciclo-em061k.py",
+      "bytes": 26563,
+      "lineas": 701,
+      "sha256": "00b15e7c857908c5d1b35afd7f92f3c52dfa7a8e4ace6d6ca866411473f9cc7b",
+      "tipo": "codigo",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "archivar_experimento_ec_hub_descartado",
+      "temas_destino_propuestos": [
+        "reversing-y-limites-de-acceso",
+        "historial-y-vias-descartadas"
+      ],
+      "copia_integrada": "references/fuentes/F13.txt",
+      "sha256_integrado": "00b15e7c857908c5d1b35afd7f92f3c52dfa7a8e4ace6d6ca866411473f9cc7b",
+      "lineas_integradas": 701,
+      "anonimizado": false,
+      "estado_origen": "retirado_tras_verificacion"
+    },
+    {
+      "identificador": "F14",
+      "ruta": "Debian/cambiar-usbnet-em061k.py",
+      "bytes": 24662,
+      "lineas": 721,
+      "sha256": "4537fc3831122a76c0ef09788a8a69b3c07c95d0a141c96bfdc65f0712d368c6",
+      "tipo": "codigo",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "archivar_prototipo_0xe4_no_utilizable_en_composicion_observada",
+      "temas_destino_propuestos": [
+        "diagnostico-usb-qmi-dtr",
+        "reversing-y-limites-de-acceso",
+        "historial-y-vias-descartadas"
+      ],
+      "copia_integrada": "references/fuentes/F14.txt",
+      "sha256_integrado": "4537fc3831122a76c0ef09788a8a69b3c07c95d0a141c96bfdc65f0712d368c6",
+      "lineas_integradas": 721,
+      "anonimizado": false,
+      "estado_origen": "retirado_tras_verificacion"
+    },
+    {
+      "identificador": "F15",
+      "ruta": "Debian/SIM.txt",
+      "bytes": 86,
+      "lineas": 4,
+      "sha256": null,
+      "tipo": "credenciales",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "parametrizar_y_no_copiar_valores_en_variante_distribuible",
+      "temas_destino_propuestos": [
+        "mbim-sim-fcc-datos"
+      ],
+      "contiene_credenciales_literales": true,
+      "valores_privados_incluidos_en_inventario": false,
+      "copia_integrada": "references/fuentes/F15.txt",
+      "sha256_integrado": "cf32a573824f6da77e9ce51bdff6681ba6f4ecdb0539533f33d906bb76890669",
+      "lineas_integradas": 4,
+      "anonimizado": true,
+      "estado_origen": "conservado_privado_o_directiva",
+      "redacciones": [
+        {
+          "linea": 1,
+          "campo": "PIN",
+          "sustitucion": "<VALOR_PRIVADO>"
+        },
+        {
+          "linea": 2,
+          "campo": "PUK",
+          "sustitucion": "<VALOR_PRIVADO>"
+        },
+        {
+          "linea": 3,
+          "campo": "PIN2",
+          "sustitucion": "<VALOR_PRIVADO>"
+        },
+        {
+          "linea": 4,
+          "campo": "PUK2",
+          "sustitucion": "<VALOR_PRIVADO>"
+        }
+      ]
+    },
+    {
+      "identificador": "F16",
+      "ruta": "Debian/AGENTS.md",
+      "bytes": 143,
+      "lineas": 5,
+      "sha256": null,
+      "tipo": "reglas",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "archivar_como_procedencia_sin_activar_como_instrucciones_de_skill",
+      "temas_destino_propuestos": [
+        "indice-y-evidencias"
+      ],
+      "copia_integrada": "references/fuentes/F16.txt",
+      "sha256_integrado": "8c65250cc923f8193c945fa21aea1883716a693ac840697eb617ddbcc0bdbb40",
+      "lineas_integradas": 5,
+      "anonimizado": true,
+      "estado_origen": "conservado_privado_o_directiva",
+      "redacciones": [
+        {
+          "linea": 5,
+          "campo": "directiva_local",
+          "sustitucion": "@<DIRECTIVAS_LOCALES>"
+        }
+      ]
+    },
+    {
+      "identificador": "F17",
+      "ruta": "Debian/CLAUDE.md",
+      "bytes": 11,
+      "lineas": 1,
+      "sha256": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49",
+      "tipo": "reglas",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "archivar_como_procedencia",
+      "temas_destino_propuestos": [
+        "indice-y-evidencias"
+      ],
+      "copia_integrada": "references/fuentes/F17.txt",
+      "sha256_integrado": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49",
+      "lineas_integradas": 1,
+      "anonimizado": false,
+      "estado_origen": "conservado_privado_o_directiva"
+    },
+    {
+      "identificador": "F18",
+      "ruta": "Debian/<DIRECTIVAS_LOCALES>",
+      "bytes": 176,
+      "lineas": 11,
+      "sha256": null,
+      "tipo": "reglas",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "registrar_referencias_ausentes_sin_inventar_contenido",
+      "temas_destino_propuestos": [
+        "indice-y-evidencias"
+      ],
+      "copia_integrada": "references/fuentes/F18.txt",
+      "sha256_integrado": "b67410a716f50b7937b3637c70e1f19849c57018a176b563c00ddd1011dbfef1",
+      "lineas_integradas": 11,
+      "anonimizado": true,
+      "estado_origen": "conservado_privado_o_directiva",
+      "redacciones": [
+        {
+          "linea": 3,
+          "campo": "directivas_locales",
+          "sustitucion": "@<DIRECTIVA_GLOBAL_*>/@<DIRECTIVA_PROYECTO>"
+        }
+      ]
+    },
+    {
+      "identificador": "F19",
+      "ruta": "procedimiento-flasheo-EM061KGL.md",
+      "bytes": 6591,
+      "lineas": 212,
+      "sha256": null,
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "procedimiento_estructurado_condicionado_a_edl_y_copia_anonimizada",
+      "temas_destino_propuestos": [
+        "firmware-sahara-firehose"
+      ],
+      "copia_integrada": "references/fuentes/F19.txt",
+      "sha256_integrado": "50bcd519ca04c272fdf20e2fd314ad17bfeb1bd21b4d050fdb8b776ce3030b00",
+      "lineas_integradas": 212,
+      "anonimizado": true,
+      "estado_origen": "retirado_tras_verificacion",
+      "redacciones": [
+        {
+          "linea": 158,
+          "campo": "hash_compilacion_local",
+          "sustitucion": "<HASH_COMPILACION_LOCAL_OMITIDO>"
+        }
+      ]
+    },
+    {
+      "identificador": "F20",
+      "ruta": "informe-auditoria-firmware-EM061KGL_01.017.md",
+      "bytes": 11860,
+      "lineas": 306,
+      "sha256": null,
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "auditoria_criptografica_offline_cab_01017_anonimizada",
+      "temas_destino_propuestos": [
+        "firmware-sahara-firehose",
+        "diagnostico-usb-qmi-dtr"
+      ],
+      "copia_integrada": "references/fuentes/F20.txt",
+      "sha256_integrado": "e379d791891188cac086f3b9002f9d0a787729087ae0b48dc493c66f78cdf92c",
+      "lineas_integradas": 306,
+      "anonimizado": true,
+      "estado_origen": "retirado_tras_verificacion",
+      "redacciones": [
+        {
+          "linea": 256,
+          "campo": "kernel_personalizado",
+          "sustitucion": "<KERNEL_PERSONALIZADO_7.3>"
+        }
+      ]
+    },
+    {
+      "identificador": "F21",
+      "ruta": "progreso-investigacion-windows-EM061KGL.md",
+      "bytes": 19187,
+      "lineas": 548,
+      "sha256": null,
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "investigacion_windows11_efi_smbios_servicios_y_fwupgradetool_anonimizada",
+      "temas_destino_propuestos": [
+        "windows-y-herramientas-oem",
+        "reversing-y-limites-de-acceso",
+        "historial-y-vias-descartadas"
+      ],
+      "copia_integrada": "references/fuentes/F21.txt",
+      "sha256_integrado": "031f28996972403ddf9ff64d4533e9b314209261a7f2da659da7ee3ee8fb4188",
+      "lineas_integradas": 548,
+      "anonimizado": true,
+      "estado_origen": "retirado_tras_verificacion",
+      "redacciones": [
+        {
+          "linea": 65,
+          "campo": "kernel_personalizado",
+          "sustitucion": "<KERNEL_PERSONALIZADO_7.3>"
+        }
+      ]
+    },
+    {
+      "identificador": "F22",
+      "ruta": "adaptadorusd.md",
+      "bytes": 9988,
+      "lineas": 312,
+      "sha256": "2b0e9e09b652f07308c558b258a4e18a4611a34566890001e84ea74d831a400e",
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "aislamiento_fisico_en_adaptador_m2_keyb_usb_y_criterios_electricos",
+      "temas_destino_propuestos": [
+        "reversing-y-limites-de-acceso",
+        "diagnostico-usb-qmi-dtr",
+        "historial-y-vias-descartadas"
+      ],
+      "copia_integrada": "references/fuentes/F22.txt",
+      "sha256_integrado": "2b0e9e09b652f07308c558b258a4e18a4611a34566890001e84ea74d831a400e",
+      "lineas_integradas": 312,
+      "anonimizado": false,
+      "estado_origen": "retirado_tras_verificacion"
+    },
+    {
+      "identificador": "F23",
+      "ruta": "diagnostico-modem-2026-11-17.md",
+      "bytes": 11495,
+      "lineas": 213,
+      "sha256": null,
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "registro_inspeccion_pasiva_y_rescate_qmi_temporal_anonimizado",
+      "temas_destino_propuestos": [
+        "diagnostico-usb-qmi-dtr",
+        "historial-y-vias-descartadas"
+      ],
+      "copia_integrada": "references/fuentes/F23.txt",
+      "sha256_integrado": "e67db307e86272d407dc4fafa555e468d2c1888fe2a60c093c930157f2e0ffb7",
+      "lineas_integradas": 213,
+      "anonimizado": true,
+      "estado_origen": "retirado_tras_verificacion",
+      "redacciones": [
+        {
+          "linea": 4,
+          "campo": "marcas_horarias_sesion",
+          "sustitucion": "<HORA_SESION>"
+        },
+        {
+          "linea": 25,
+          "campo": "kernel_personalizado",
+          "sustitucion": "<KERNEL_PERSONALIZADO_7.3>"
+        }
+      ]
+    },
+    {
+      "identificador": "F24",
+      "ruta": "solicitud-recuperacion-em061kgl.md",
+      "bytes": 4193,
+      "lineas": 78,
+      "sha256": "98c84f57938b45f522f836e453bb177fb4dee150f4c2cd0fa8990b063bbc9be5",
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "archivar_borrador_soporte_descartado_como_historial",
+      "temas_destino_propuestos": [
+        "historial-y-vias-descartadas",
+        "windows-y-herramientas-oem"
+      ],
+      "copia_integrada": "references/fuentes/F24.txt",
+      "sha256_integrado": "98c84f57938b45f522f836e453bb177fb4dee150f4c2cd0fa8990b063bbc9be5",
+      "lineas_integradas": 78,
+      "anonimizado": false,
+      "estado_origen": "retirado_tras_verificacion"
+    },
+    {
+      "identificador": "F25",
+      "ruta": "investigacion-rmnet/INFORME.md",
+      "bytes": 11644,
+      "lineas": 205,
+      "sha256": "37212794c39f9c6f2786e681a03ddf035a071d2dc4c24f0396c66efe99b6ae63",
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "analisis_estatico_rutas_gsi_rootfs_y_kernel_01015",
+      "temas_destino_propuestos": [
+        "reversing-y-limites-de-acceso",
+        "historial-y-vias-descartadas"
+      ],
+      "copia_integrada": "references/fuentes/F25.txt",
+      "sha256_integrado": "37212794c39f9c6f2786e681a03ddf035a071d2dc4c24f0396c66efe99b6ae63",
+      "lineas_integradas": 205,
+      "anonimizado": false,
+      "estado_origen": "retirado_tras_verificacion"
+    },
+    {
+      "identificador": "F26",
+      "ruta": "investigacion-rmnet/desensamblar_elf.py",
+      "bytes": 7674,
+      "lineas": 160,
+      "sha256": "2e09937903aa9b4e1cf966bf12dfbacf7afec8db1d253ac829fb1f2a9a1982d2",
+      "tipo": "codigo",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "preservar_desensamblador_offline_arm_de_analisis_estatico",
+      "temas_destino_propuestos": [
+        "reversing-y-limites-de-acceso"
+      ],
+      "copia_integrada": "references/fuentes/F26.txt",
+      "sha256_integrado": "2e09937903aa9b4e1cf966bf12dfbacf7afec8db1d253ac829fb1f2a9a1982d2",
+      "lineas_integradas": 160,
+      "anonimizado": false,
+      "estado_origen": "retirado_tras_verificacion"
+    },
+    {
+      "identificador": "F27",
+      "ruta": "investigacion-rmnet/evidencias/hashes-artefactos.json",
+      "bytes": 2865,
+      "lineas": 87,
+      "sha256": "bd56de6fb507bda7139f0202bf4ff0b530a399eb575f3b35187391c34c740f7c",
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "inventario_hashes_publicos_cab_pdf_y_binarios_01015",
+      "temas_destino_propuestos": [
+        "reversing-y-limites-de-acceso",
+        "indice-y-evidencias"
+      ],
+      "copia_integrada": "references/fuentes/F27.txt",
+      "sha256_integrado": "bd56de6fb507bda7139f0202bf4ff0b530a399eb575f3b35187391c34c740f7c",
+      "lineas_integradas": 87,
+      "anonimizado": false,
+      "estado_origen": "retirado_tras_verificacion"
+    },
+    {
+      "identificador": "F28",
+      "ruta": "investigacion-rmnet/extraidos015/rootfs/sbin/usb/compositions/Quectel",
+      "bytes": 3408,
+      "lineas": 158,
+      "sha256": "4b97fe137aacd5a52f14aabfc57116f451ef5abe1572c1b3b0e89ae32c64b5e8",
+      "tipo": "codigo",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "evidencia_script_configfs_ranuras_f0_f2_y_diag_ser_rmnet",
+      "temas_destino_propuestos": [
+        "reversing-y-limites-de-acceso",
+        "diagnostico-usb-qmi-dtr"
+      ],
+      "copia_integrada": "references/fuentes/F28.txt",
+      "sha256_integrado": "4b97fe137aacd5a52f14aabfc57116f451ef5abe1572c1b3b0e89ae32c64b5e8",
+      "lineas_integradas": 158,
+      "anonimizado": false,
+      "estado_origen": "retirado_tras_verificacion"
+    },
+    {
+      "identificador": "F29",
+      "ruta": "investigacion-rmnet/extraidos015/rootfs/etc/initscripts/usb",
+      "bytes": 14801,
+      "lineas": 459,
+      "sha256": "a03b030637c8bc976fcdcf3bbaa006b996482155418c82cf523928f5332ec2b0",
+      "tipo": "codigo",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "evidencia_initscript_usb_gadget_y_espera_subsys1_sdxnightjar",
+      "temas_destino_propuestos": [
+        "reversing-y-limites-de-acceso"
+      ],
+      "copia_integrada": "references/fuentes/F29.txt",
+      "sha256_integrado": "a03b030637c8bc976fcdcf3bbaa006b996482155418c82cf523928f5332ec2b0",
+      "lineas_integradas": 459,
+      "anonimizado": false,
+      "estado_origen": "retirado_tras_verificacion"
+    },
+    {
+      "identificador": "F30",
+      "ruta": "investigacion-rmnet/extraidos015/rootfs/lib/systemd/system/mbimd.service",
+      "bytes": 770,
+      "lineas": 25,
+      "sha256": "69263b1816ad5c66118bcbb2db4bf73eaf85124e62ae4c6508fa3fba2505072a",
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "evidencia_unidad_systemd_mbimd_android_mbim",
+      "temas_destino_propuestos": [
+        "reversing-y-limites-de-acceso"
+      ],
+      "copia_integrada": "references/fuentes/F30.txt",
+      "sha256_integrado": "69263b1816ad5c66118bcbb2db4bf73eaf85124e62ae4c6508fa3fba2505072a",
+      "lineas_integradas": 25,
+      "anonimizado": false,
+      "estado_origen": "retirado_tras_verificacion"
+    },
+    {
+      "identificador": "F31",
+      "ruta": "investigacion-rmnet/extraidos015/rootfs/lib/systemd/system/qmuxbridged.service",
+      "bytes": 366,
+      "lineas": 16,
+      "sha256": "03f693572f2023b8da32302267617e62332f960e67bc5b9f4af808e173955940",
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "evidencia_unidad_systemd_qmuxbridge_gps_smdcntl1",
+      "temas_destino_propuestos": [
+        "reversing-y-limites-de-acceso"
+      ],
+      "copia_integrada": "references/fuentes/F31.txt",
+      "sha256_integrado": "03f693572f2023b8da32302267617e62332f960e67bc5b9f4af808e173955940",
+      "lineas_integradas": 16,
+      "anonimizado": false,
+      "estado_origen": "retirado_tras_verificacion"
+    },
+    {
+      "identificador": "F32",
+      "ruta": "investigacion-rmnet/extraidos015/rootfs/lib/systemd/system/qtid.service",
+      "bytes": 589,
+      "lineas": 20,
+      "sha256": "a465c85d0476afad8fb0fde168e29e1c3f10daff27433dfdb3b296c422b28be0",
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "evidencia_unidad_systemd_qti_rmnet_ctrl_smdcntl8",
+      "temas_destino_propuestos": [
+        "reversing-y-limites-de-acceso"
+      ],
+      "copia_integrada": "references/fuentes/F32.txt",
+      "sha256_integrado": "a465c85d0476afad8fb0fde168e29e1c3f10daff27433dfdb3b296c422b28be0",
+      "lineas_integradas": 20,
+      "anonimizado": false,
+      "estado_origen": "retirado_tras_verificacion"
+    },
+    {
+      "identificador": "F33",
+      "ruta": "investigacion-rmnet/evidencias/referencias-cambio-kernel015.txt",
+      "bytes": 63,
+      "lineas": 1,
+      "sha256": "8a1a922ae9e463331eb133316470c36f78d3fee8fa3d74841fb047b5055a979c",
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "evidencia_referencia_rama_directa_ql_fast_usb_switch_port",
+      "temas_destino_propuestos": [
+        "reversing-y-limites-de-acceso"
+      ],
+      "copia_integrada": "references/fuentes/F33.txt",
+      "sha256_integrado": "8a1a922ae9e463331eb133316470c36f78d3fee8fa3d74841fb047b5055a979c",
+      "lineas_integradas": 1,
+      "anonimizado": false,
+      "estado_origen": "retirado_tras_verificacion"
+    },
+    {
+      "identificador": "F34",
+      "ruta": "investigacion-rmnet/evidencias/gsi-asignacion-kernel015.asm",
+      "bytes": 22411,
+      "lineas": 514,
+      "sha256": "61944441e35955333f6f0a274fc3f55d5077a43e72b6c569cb2e9fb7f023640d",
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "evidencia_desensamblado_gsi_set_inst_name_y_gsi_alloc",
+      "temas_destino_propuestos": [
+        "reversing-y-limites-de-acceso"
+      ],
+      "copia_integrada": "references/fuentes/F34.txt",
+      "sha256_integrado": "61944441e35955333f6f0a274fc3f55d5077a43e72b6c569cb2e9fb7f023640d",
+      "lineas_integradas": 514,
+      "anonimizado": false,
+      "estado_origen": "retirado_tras_verificacion"
+    },
+    {
+      "identificador": "F35",
+      "ruta": "investigacion-rmnet/evidencias/usb-cambio-y-envio-kernel015.asm",
+      "bytes": 16771,
+      "lineas": 381,
+      "sha256": "7ad87199ecaef996e7497a76dc4b62f5cf5a4afcf82970ac0e1473b850208791",
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "evidencia_desensamblado_ql_fast_usb_y_gsi_ctrl_send_cpkt",
+      "temas_destino_propuestos": [
+        "reversing-y-limites-de-acceso"
+      ],
+      "copia_integrada": "references/fuentes/F35.txt",
+      "sha256_integrado": "7ad87199ecaef996e7497a76dc4b62f5cf5a4afcf82970ac0e1473b850208791",
+      "lineas_integradas": 381,
+      "anonimizado": false,
+      "estado_origen": "retirado_tras_verificacion"
+    },
+    {
+      "identificador": "F36",
+      "ruta": "investigacion-rmnet/evidencias/qti-rutas015.asm",
+      "bytes": 19335,
+      "lineas": 421,
+      "sha256": "f0481d3b7ad71c9556fd6740e6bb4f2f9b682dec949530cee081893cd1a5de7f",
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "evidencia_desensamblado_qti_rmnet_ctrl_y_dispatcher_qmi",
+      "temas_destino_propuestos": [
+        "reversing-y-limites-de-acceso"
+      ],
+      "copia_integrada": "references/fuentes/F36.txt",
+      "sha256_integrado": "f0481d3b7ad71c9556fd6740e6bb4f2f9b682dec949530cee081893cd1a5de7f",
+      "lineas_integradas": 421,
+      "anonimizado": false,
+      "estado_origen": "retirado_tras_verificacion"
+    },
+    {
+      "identificador": "F37",
+      "ruta": "investigacion-rmnet/evidencias/qmuxbridge-rutas015.asm",
+      "bytes": 10159,
+      "lineas": 217,
+      "sha256": "b35bae518ef784f91f1ff57601b84ba9c8891d6d5bc5ca8b49dad2189e179dde",
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "evidencia_desensamblado_qmuxbridge_gps_y_smdcntl1",
+      "temas_destino_propuestos": [
+        "reversing-y-limites-de-acceso"
+      ],
+      "copia_integrada": "references/fuentes/F37.txt",
+      "sha256_integrado": "b35bae518ef784f91f1ff57601b84ba9c8891d6d5bc5ca8b49dad2189e179dde",
+      "lineas_integradas": 217,
+      "anonimizado": false,
+      "estado_origen": "retirado_tras_verificacion"
+    },
+    {
+      "identificador": "F38",
+      "ruta": "investigacion-rmnet/evidencias/mbimd-espera-nodo015.asm",
+      "bytes": 17247,
+      "lineas": 366,
+      "sha256": "766e7df2844ced4869d0478bb1de42d6d4c493cebefb267d41a83bfbcf2c11ba",
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "evidencia_desensamblado_mbimd_espera_y_open_android_mbim",
+      "temas_destino_propuestos": [
+        "reversing-y-limites-de-acceso"
+      ],
+      "copia_integrada": "references/fuentes/F38.txt",
+      "sha256_integrado": "766e7df2844ced4869d0478bb1de42d6d4c493cebefb267d41a83bfbcf2c11ba",
+      "lineas_integradas": 366,
+      "anonimizado": false,
+      "estado_origen": "retirado_tras_verificacion"
+    },
+    {
+      "identificador": "F39",
+      "ruta": "investigacion-rmnet/evidencias/clasificador-mbimd015.asm",
+      "bytes": 12809,
+      "lineas": 276,
+      "sha256": "f014507ca2a52baa51ef34dc2ed1a10ff978c83fc59d25d1857e86d1cffbdf35",
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "evidencia_desensamblado_clasificador_mbimd_y_validacion_qmux",
+      "temas_destino_propuestos": [
+        "reversing-y-limites-de-acceso"
+      ],
+      "copia_integrada": "references/fuentes/F39.txt",
+      "sha256_integrado": "f014507ca2a52baa51ef34dc2ed1a10ff978c83fc59d25d1857e86d1cffbdf35",
+      "lineas_integradas": 276,
+      "anonimizado": false,
+      "estado_origen": "retirado_tras_verificacion"
+    },
+    {
+      "identificador": "F40",
+      "ruta": "investigacion-rmnet/evidencias/usb-control-kernel015.asm",
+      "bytes": 21597,
+      "lineas": 498,
+      "sha256": "5599f8ca959085abc0c403ba060b3d377e2290fd68e97cfed4cded3ab196a469",
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "evidencia_desensamblado_ql_usb_cdev_ioctl_android_setup_gsi_setup",
+      "temas_destino_propuestos": [
+        "reversing-y-limites-de-acceso"
+      ],
+      "copia_integrada": "references/fuentes/F40.txt",
+      "sha256_integrado": "5599f8ca959085abc0c403ba060b3d377e2290fd68e97cfed4cded3ab196a469",
+      "lineas_integradas": 498,
+      "anonimizado": false,
+      "estado_origen": "retirado_tras_verificacion"
+    },
+    {
+      "identificador": "F41",
+      "ruta": "investigacion-rmnet/evidencias/composite-setup-kernel015.asm",
+      "bytes": 17696,
+      "lineas": 419,
+      "sha256": "329fcd3af9e313a3d46c3820616da18a0669950be8ca1790b6705cb9433a7733",
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "evidencia_desensamblado_composite_setup_kernel015",
+      "temas_destino_propuestos": [
+        "reversing-y-limites-de-acceso"
+      ],
+      "copia_integrada": "references/fuentes/F41.txt",
+      "sha256_integrado": "329fcd3af9e313a3d46c3820616da18a0669950be8ca1790b6705cb9433a7733",
+      "lineas_integradas": 419,
+      "anonimizado": false,
+      "estado_origen": "retirado_tras_verificacion"
+    }
+  ],
+  "archivos_creados_para_directiva_de_raiz": [
+    "<DIRECTIVA_RAIZ_1>",
+    "<DIRECTIVA_RAIZ_2>",
+    "<DIRECTIVA_RAIZ_3>"
+  ],
+  "entregables_de_revision": [
+    "PropuestaSkillEM061KGL.md",
+    "InventarioFuentesSkillEM061KGL.json"
+  ],
+  "nombre_skill": "modem-quectel-em061kgl-doctor",
+  "auxiliares": [
+    {
+      "identificador": "A01",
+      "ruta": "PropuestaSkillEM061KGL.md",
+      "bytes": 29737,
+      "lineas": 418,
+      "sha256": null,
+      "tipo": "planificacion",
+      "copia_integrada": "references/fuentes/A01.txt",
+      "sha256_integrado": "bda076935316815b64e53d1110c5c220f4cdd5ce747a4bdb6f6f02ca5f93c9b1",
+      "lineas_integradas": 418,
+      "anonimizado": true,
+      "estado_origen": "retirado_tras_verificacion",
+      "temas_destino_propuestos": [
+        "indice-y-evidencias",
+        "historial-y-vias-descartadas"
+      ],
+      "redacciones": [
+        {
+          "linea": 7,
+          "campo": "bytes_originales_y_directivas",
+          "sustitucion": "recuento/directivas anonimizados"
+        }
+      ]
+    },
+    {
+      "identificador": "A02",
+      "ruta": "InventarioFuentesSkillEM061KGL.json",
+      "bytes": 9108,
+      "lineas": 286,
+      "sha256": null,
+      "tipo": "inventario_inicial",
+      "copia_integrada": "references/fuentes/A02.txt",
+      "sha256_integrado": "f145f6d0d53c4f5d1724bc04f5840f273af864f028226701d04663277a7e3259",
+      "lineas_integradas": 286,
+      "anonimizado": true,
+      "estado_origen": "retirado_tras_verificacion",
+      "temas_destino_propuestos": [
+        "indice-y-evidencias",
+        "historial-y-vias-descartadas"
+      ],
+      "redacciones": [
+        {
+          "linea": 3,
+          "campo": "ruta_y_hashes_sin_censurar",
+          "sustitucion": "ruta generalizada y sha256 null en anonimizados"
+        }
+      ]
+    }
+  ],
+  "fecha_integracion": "2026-12-13",
+  "resultado_integracion": {
+    "archivos_tecnicos_originales_retirados": 37,
+    "archivos_auxiliares_retirados": 2,
+    "originales_conservados": [
+      "Debian/SIM.txt",
+      "Debian/AGENTS.md",
+      "Debian/CLAUDE.md",
+      "Debian/<DIRECTIVAS_LOCALES>"
+    ],
+    "unidades_cubiertas": 455,
+    "lineas_originales": 12501,
+    "lineas_con_auxiliares": 13205,
+    "simbolos_python_preservados": 127
+  }
+}

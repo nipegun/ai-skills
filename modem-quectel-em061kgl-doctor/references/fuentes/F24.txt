@@ -1,0 +1,78 @@
+# Solicitud a Lenovo: recuperación de composición USB del EM061K-GL OEM
+
+Estado: vía descartada por instrucción del usuario el 17 de noviembre de
+2026. No enviado; se conserva únicamente como historial. No se usará como
+siguiente paso ni se propondrán nuevas solicitudes a terceros. La
+investigación continúa por medios propios.
+
+Datos comprobados el 17 de noviembre de 2026. Objetivo técnico del borrador
+original: restaurar la composición MBIM del módulo OEM conservando su
+identidad y calibraciones.
+
+Destinatario: soporte Lenovo, con solicitud de escalado al equipo de
+firmware/WWAN o al servicio de reparación correspondiente.
+
+He contactado con Quectel y me ha indicado que, al estar el módulo integrado
+en un portátil Lenovo, debo resolverlo con Lenovo. Por ello solicito un
+procedimiento de recuperación aplicable al estado descrito o una intervención
+de servicio sobre el módulo.
+
+## Identificación y estado comprobado
+
+- Modelo: Quectel EM061K-GL, variante Lenovo.
+- Firmware consultado por QMI: `EM061KGLAAR01A02M2G_01.015`.
+- Equipo: ThinkPad L14 Gen 6, `21SECTO1WW`.
+- Sistema utilizado en la comprobación actual: Debian GNU/Linux 13.
+- USB: `2c7c:6008`, `bcdDevice=5.04`.
+- MI_00: RmNet, clase/subclase/protocolo `ff/ff/ff`; bulk IN/OUT e
+  interrupción IN.
+- MI_02: etiqueta GPS, `ff/ff/ff`; sólo interrupción IN. No publica un puerto
+  serie AT ni interfaces MBIM.
+- QMI DMS responde a modelo, revisión y modo de operación después de asociar
+  `qmi_wwan` y aplicar DTR|RTS.
+- Radio: `low-power`; DMS informa `HW restricted: no`.
+- Revisión física de la tarjeta: pendiente de identificar por su etiquetado
+  si el procedimiento físico depende de ella.
+
+## Antecedentes, separados de la medición actual
+
+La investigación anterior registró el cambio persistente mediante
+`AT+QCFG="usbnet",0`, enviado cuando todavía existía el canal MBIM/QDU.
+La composición resultante dejó sin canal AT USB para revertir el ajuste.
+
+Con este firmware se documentó también el fallo de QSwitch bajo Windows 11
+en el entorno de pruebas anterior (`GetDeviceService`, `0x80070032`). Esta
+prueba histórica se distingue de las consultas QMI actuales en Debian.
+También se registraron rechazo de servicios QMI internos y ausencia de
+transición a EDL por las vías USB ensayadas. El reset de fábrica documentado
+no restauró MBIM. No se obtuvo una copia NAND ni se ejecutó un reflasheo. No
+se ha identificado un test point EDL específico y validado para esta tarjeta.
+
+## Procedimiento solicitado
+
+Se necesita una ruta de recuperación cuyo estado inicial sea exactamente
+RmNet/QMUX sin AT, DIAG ni MBIM. Rogamos confirmar cuál de estas vías está
+soportada para la variante Lenovo y el firmware indicado:
+
+1. Herramienta o procedimiento OEM que cambie la composición desde el QMUX
+   USB disponible. Indicar versión, interfaz, requisitos y forma de verificar
+   el cambio; también si existe una operación documentada para habilitar AT.
+2. Acceso físico de servicio a AT/UART o DIAG. Facilitar identificación de la
+   revisión de tarjeta, esquema/puntos de conexión, niveles eléctricos,
+   alimentación, secuencia y herramienta compatibles.
+3. Entrada EDL/9008 desde este estado inicial. Facilitar un procedimiento
+   reproducible específico de la tarjeta, el programador OEM aceptado y el
+   paquete correcto, junto con las instrucciones para preservar identidad y
+   calibraciones y recuperar el módulo si falla la programación.
+
+Para una vía AT, el objetivo es consultar `AT+QCFG="usbnet"`, cambiar de `0`
+a `2` si corresponde, confirmar `OK` y la relectura de `2`, y verificar MBIM
+tras el reinicio indicado. Para una vía de reflasheo, confirmar expresamente
+si el procedimiento restaura la composición MBIM o conserva el ajuste previo.
+
+Si estas operaciones sólo están disponibles en taller, indicar el servicio
+de reparación/RMA aplicable a esta variante OEM, incluida la posibilidad de
+sustituir el módulo si no se ofrece recuperación. Las solicitudes previas de
+soporte no proporcionaron el acceso necesario; solicito que este caso se
+escale con el diagnóstico adjunto para resolver la composición persistente
+del firmware OEM.

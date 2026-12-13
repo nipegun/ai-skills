@@ -1,0 +1,4 @@
+interface:
+  display_name: "Módem Quectel EM061K-GL Doctor"
+  short_description: "Diagnóstico y recuperación de la Quectel EM061K-GL"
+  default_prompt: "Usa $modem-quectel-em061kgl-doctor para diagnosticar mi EM061K-GL y elegir el siguiente paso según su composición USB y las pruebas previas."

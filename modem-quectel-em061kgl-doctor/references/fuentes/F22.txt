@@ -1,0 +1,312 @@
+# Adaptador M.2 → USB para el Quectel EM061K-GL
+
+**Fecha:** 12 de diciembre de 2026
+**Objetivo:** elegir un adaptador que permita conectar el módulo a otro equipo
+para determinar si el bloqueo es del módem o del ThinkPad.
+
+> El adaptador **no fuerza EDL**. Solo permite probar el módulo fuera del
+> portátil. No es una herramienta de flasheo.
+
+---
+
+## Resumen ejecutivo
+
+**Qué se probó:** el módulo se sacó del ThinkPad y se conectó a un host Linux
+mediante un adaptador M.2 Key B → USB, con la SIM insertada.
+
+**Qué se encontró:**
+
+- El módulo enumera **exactamente igual** fuera del portátil: `2c7c:6008`,
+  con la composición USB truncada (falta la interfaz 1).
+- El firmware es `EM061KGLAAR01A02M2G_01.015` y el modo sigue siendo
+  **`low-power`**.
+- `Set Operating Mode=online` devuelve **error 47** también en el adaptador.
+- La SIM se detecta y está lista (`usim ready`, `PIN1 disabled`).
+- QMI responde en modo **proxy** (`--device-open-proxy`), no en modo directo.
+- NAS confirma `not-registered`, `Radio interfaces: 1`, RSSI vacío.
+
+**Conclusión:** el daño es **del módulo, no del ThinkPad**. La configuración
+persistente (NVM) mantiene la radio apagada y la composición USB truncada.
+Ni el host, ni la SIM, ni el adaptador, ni el portátil pueden cambiarlo.
+
+**Qué queda:** solo la escritura de la NVM por **EDL**. No hay vía por
+software conocida. El adaptador sirvió para la prueba de aislamiento y para
+confirmar que el hardware del módulo está sano.
+
+**Documentos relacionados:** `progreso-investigacion-windows-EM061KGL.md`,
+`procedimiento-flasheo-EM061KGL.md`, `informe-auditoria-firmware-EM061KGL_01.017.md`.
+
+---
+
+## 1. Requisitos del módulo (según el manual oficial)
+
+Fuente: `Quectel_EM061K-GL_Hardware_Design_V1.0.pdf`
+
+| Requisito | Valor |
+|---|---|
+| Factor de forma | **M.2 3042** (30 × 42 × 2,3 mm) |
+| Conector | **Key B** (no Key M) |
+| Datos | USB 2.0 en pines **7 (D+)** y **9 (D−)** |
+| Alimentación | VCC en pines **2, 4, 70, 72, 74** |
+| Tensión | **3,135 – 4,4 V** (típico 3,7 V) |
+| Consumo en reposo | 1,69 – 3,79 mA |
+| Consumo en TX | **~600 – 700 mA**, con picos mayores |
+| Consumo apagado | 70 µA |
+| SIM | USIM en pines 30, 32, 34, 36, 66 |
+| Antenas | conectores RF (no pines) |
+| Arranque | 13,7 s típicos desde `FULL_CARD_POWER_OFF#` |
+
+El manual indica además:
+
+> «USB 2.0 should be reserved for firmware upgrade. Supports MBIM/QMI/AT.»
+
+Y sobre el USB:
+
+> «Test points must be reserved» en `USB_DP`/`USB_DM`.
+
+---
+
+## 2. Criterios para elegir el adaptador
+
+### 2.1 Key B, no Key M
+
+Es el error más común. Los adaptadores baratos son para SSD NVMe
+(**Key M**) y **no encajan**. El módulo tampoco funciona en un adaptador
+Key M aunque se fuerce.
+
+- **Key B:** notch en el pin 12–13.
+- **Key M:** notch en el pin 59–60 (NVMe).
+
+### 2.2 Soporte 3042
+
+Muchos adaptadores son para 2280. El módulo queda al aire o no atornilla.
+
+### 2.3 Alimentación de 3,3 – 4,2 V
+
+El módulo acepta 3,135 – 4,4 V, con 3,7 V típico. Si el adaptador entrega
+3,3 V justos, el módulo arranca pero puede caer por debajo del mínimo en
+transmisión. Mejor uno con 3,7 V o 4,0 V.
+
+### 2.4 Corriente de al menos 1 A (ideal 2 A)
+
+Un USB 2.0 estándar da 500 mA: insuficiente para TX. Buscar uno con
+**alimentación externa** (conector DC o cable USB en Y) o conectarlo a un
+puerto USB 3.0 (900 mA).
+
+### 2.5 Slot SIM integrado
+
+No es imprescindible para EDL, pero sí para probar la radio. Sin slot hay
+que añadir un adaptador de SIM aparte.
+
+### 2.6 Conectores de antena
+
+Opcionales para la prueba, pero necesarios si se quiere ver señal.
+
+---
+
+## 3. Lo que NO sirve
+
+| Tipo | Por qué no |
+|---|---|
+| M.2 NVMe → USB (Key M) | es el 90 % de lo que se vende; no encaja |
+| M.2 → SATA | no cablea USB |
+| M.2 Wi-Fi (Key A/E) | conector y pines distintos |
+| Adaptadores sin alimentación externa | 500 mA insuficientes para TX |
+| Adaptadores sin slot SIM | no permiten probar la radio |
+
+---
+
+## 4. Términos de búsqueda que funcionan
+
+```text
+"M.2 Key B" USB adapter WWAN
+"NGFF WWAN" USB adapter SIM slot
+"M.2 3042" USB adapter LTE
+```
+
+Antes de comprar, verificar en la foto:
+
+1. Que el conector tenga **el notch de Key B** (pin 12–13).
+2. Que la placa tenga **slot SIM**.
+3. Que tenga **alimentación externa** o cable USB en Y.
+4. Que soporte **3042**.
+
+---
+
+## 5. Para qué sirve realmente
+
+El adaptador **no fuerza EDL**. Sirve para conectar el módulo a otro equipo
+y responder la pregunta que sigue abierta: **¿el daño es del módulo o del
+ThinkPad?**
+
+| Resultado en el otro equipo | Interpretación |
+|---|---|
+| Enumera distinto o expone MBIM/AT | el problema era del ThinkPad; hay esperanza |
+| Enumera igual (`2C7C:6008`, `low-power`) | el daño es del módulo; solo EDL lo arregla |
+
+---
+
+## 6. Secuencia de prueba cuando llegue el adaptador
+
+### 6.1 Conectarlo a un equipo Linux
+
+```bash
+# Ver si enumera
+lsusb
+lsusb -d 2c7c:6008
+
+# Ver qué interfaces publica
+lsusb -v -d 2c7c:6008 | grep -E 'bNumConfigurations|bNumInterfaces|iConfiguration'
+
+# Ver el log del kernel
+sudo dmesg | tail -40
+```
+
+### 6.2 Qué mirar
+
+| Señal | Significado |
+|---|---|
+| `bNumConfigurations = 1` y 2 interfaces | igual que en el ThinkPad: composición truncada |
+| Aparecen MI_03/04/05 | el módem expone más funciones fuera del portátil |
+| Aparece `05c6:9008` o `2c7c:9008` | **entró en EDL**: se puede flashear |
+| Aparece MBIM (`iConfiguration` con MBIM) | se puede intentar QDU |
+| No enumera | problema de alimentación o del módulo |
+
+### 6.3 Si aparece EDL
+
+```bash
+# Con qdl (si soporta la extensión Quectel) o con FWUpgradeTool en Windows
+sudo qdl --storage emmc firehose-prog.mbn firehose-rawprogram.xml
+```
+
+Ver `procedimiento-flasheo-EM061KGL.md` para la secuencia completa.
+
+---
+
+## 7. Recomendación
+
+Comprar uno con:
+
+- **Key B**
+- **3042**
+- **slot SIM**
+- **alimentación externa**
+
+No hace falta que sea caro; los hay por pocos euros. Pero verificar el
+notch y el slot antes de pagar.
+
+---
+
+## 8. Resultado de la prueba con el adaptador (12/12/2026)
+
+El módulo se conectó al host Linux mediante el adaptador USB. El kernel
+informó:
+
+```
+usb 3-2: New USB device found, idVendor=2c7c, idProduct=6008, bcdDevice= 5.04
+usb 3-2: config 1 has an invalid interface number: 2 but max is 1
+usb 3-2: config 1 has no interface number 1
+qmi_wwan 3-2:1.0: cdc-wdm0: USB WDM device
+qmi_wwan 3-2:1.2: probe with driver qmi_wwan failed with error -22
+```
+
+Estado QMI:
+
+| Dato | Valor |
+|---|---|
+| Firmware | `EM061KGLAAR01A02M2G_01.015` |
+| Modo | `low-power` |
+| HW restricted | `no` |
+| `Set Operating Mode=online` | **error 47 (`UnknownError`)** |
+| Interfaces | MI_00 (`qmi_wwan`) y MI_02 (sin driver) |
+
+### Conclusión
+
+El módulo se comporta **exactamente igual** fuera del ThinkPad:
+
+- misma identidad USB (`2c7c:6008`);
+- misma composición truncada (falta la interfaz 1);
+- mismo `low-power`;
+- mismo error 47 al intentar `online`.
+
+**El daño es del módem, no del portátil.** Esto descarta definitivamente el
+EC, el BIOS, el SMBIOS, la ranura M.2 y el resto del hardware del ThinkPad
+como causas del bloqueo.
+
+La única vía que queda es escribir la NVM del módulo, y para eso hace falta
+EDL. El adaptador no lo fuerza (no era su objetivo), pero al menos la prueba
+de aislamiento ya está hecha.
+
+
+### 8.1 Prueba con SIM insertada
+
+Con la SIM en la ranura del adaptador:
+
+| Dato | Valor |
+|---|---|
+| Card state | `present` |
+| Aplicación | `usim (2)`, state `ready` |
+| PIN1 | `disabled` |
+| Personalización | `ready` |
+
+Y el módem **sigue en `low-power`**, con **error 47** al intentar `online`.
+
+**Conclusión:** la SIM está perfectamente detectada y lista. El bloqueo no
+tiene nada que ver con la tarjeta. La ausencia de SIM solo explicaba que no
+hubiera registro; el `low-power` es del firmware.
+
+### 8.2 Detalle técnico: QMI en modo proxy
+
+En el adaptador, `--device-open-qmi` falla con `CID allocation failed`, pero
+`--device-open-proxy` funciona. Para cualquier prueba futura:
+
+```bash
+sudo qmicli -d /dev/cdc-wdm0 --device-open-proxy --dms-get-operating-mode
+sudo qmicli -d /dev/cdc-wdm0 --device-open-proxy --uim-get-card-status
+```
+
+
+### 8.3 Diagnóstico completo por QMI (proxy)
+
+Con el canal proxy se pudieron consultar todos los servicios estándar:
+
+| Consulta | Resultado |
+|---|---|
+| `--dms-get-model` | `EM061K-GL` |
+| `--dms-get-revision` | `EM061KGLAAR01A02M2G_01.015` |
+| `--dms-get-operating-mode` | `low-power`, `HW restricted: no` |
+| `--dms-set-operating-mode=online` | **error 47** |
+| `--dms-get-ids` | IMEI leído correctamente |
+| `--uim-get-card-status` | `present`, `usim (2)`, `ready`, `PIN1 disabled` |
+| `--nas-get-serving-system` | `Registration state: not-registered`, `Selected network: unknown`, `Radio interfaces: 1` |
+| `--nas-get-signal-strength` | RSSI vacío |
+
+### Lectura de estos datos
+
+- El módem **está vivo**: responde a DMS, UIM y NAS.
+- El hardware de radio **está presente** (`Radio interfaces: 1`).
+- **No está registrado** y no reporta señal porque la radio está apagada
+  por firmware, no por falta de cobertura ni por la SIM.
+- La SIM está **lista** (`usim ready`, `PIN1 disabled`).
+- El intento de `online` sigue devolviendo **error 47**.
+
+### Valor del modo proxy
+
+El modo proxy **da visibilidad, no control**:
+
+- Permite diagnosticar el estado exacto del módem.
+- No cambia el modo (`online` sigue fallando).
+- No permite comandos propietarios Quectel (esta versión de `qmicli` no los
+  incluye).
+- No permite escribir la NVM ni forzar EDL.
+
+En resumen: confirma que el módem está sano y que el bloqueo es una
+configuración persistente. Lo que falta es el canal de escritura, no el
+diagnóstico.
+
+## 9. Referencias
+
+- `Quectel_EM061K-GL_Hardware_Design_V1.0.pdf` (manual oficial)
+- `progreso-investigacion-windows-EM061KGL.md` (investigación en Windows)
+- `procedimiento-flasheo-EM061KGL.md` (procedimiento de flasheo)
+- `informe-auditoria-firmware-EM061KGL_01.017.md` (auditoría del CAB)

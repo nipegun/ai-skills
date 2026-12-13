@@ -1,0 +1,366 @@
+
+0x4efd0:0x4f5d8 @ 0x0004efd0, 1544 bytes, ARM
+0004efd0  020056e3   cmp       r6, #2
+0004efd4  6c708de5   str       r7, [sp, #0x6c]
+0004efd8  b500000a   beq       #0x4f2b4
+0004efdc  74359fe5   ldr       r3, [pc, #0x574] ; [0x0004f558]=0x0019b8b8
+0004efe0  03708fe0   add       r7, pc, r3
+0004efe4  7c4097e5   ldr       r4, [r7, #0x7c]
+0004efe8  016a84e2   add       r6, r4, #0x1000
+0004efec  ec4096e5   ldr       r4, [r6, #0xec]
+0004eff0  010054e3   cmp       r4, #1
+0004eff4  9700000a   beq       #0x4f258
+0004eff8  5c859fe5   ldr       r8, [pc, #0x55c] ; [0x0004f55c]=0x00122944
+0004effc  0010a0e3   mov       r1, #0
+0004f000  08008fe0   add       r0, pc, r8
+0004f004  1769ffeb   bl        #0x29468 ; access@plt
+0004f008  000050e3   cmp       r0, #0
+0004f00c  1e00001a   bne       #0x4f08c
+0004f010  da1200eb   bl        #0x53b80
+0004f014  000050e3   cmp       r0, #0
+0004f018  0a01000a   beq       #0x4f448
+0004f01c  3c259fe5   ldr       r2, [pc, #0x53c] ; [0x0004f560]=0x001229d8
+0004f020  3d40a0e3   mov       r4, #0x3d
+0004f024  38559fe5   ldr       r5, [pc, #0x538] ; [0x0004f564]=0x00121660
+0004f028  02008fe0   add       r0, pc, r2
+0004f02c  34b59fe5   ldr       fp, [pc, #0x534] ; [0x0004f568]=0x00177118
+0004f030  322800eb   bl        #0x59100
+0004f034  30659fe5   ldr       r6, [pc, #0x530] ; [0x0004f56c]=0x00122900
+0004f038  30359fe5   ldr       r3, [pc, #0x530] ; [0x0004f570]=0x0019b84c
+0004f03c  05708fe0   add       r7, pc, r5
+0004f040  0bc08fe0   add       ip, pc, fp
+0004f044  06608fe0   add       r6, pc, r6
+0004f048  4a8e8ce2   add       r8, ip, #0x4a0
+0004f04c  03508fe0   add       r5, pc, r3
+0004f050  c57f87e2   add       r7, r7, #0x314
+0004f054  0210a0e3   mov       r1, #2
+0004f058  0600a0e1   mov       r0, r6
+0004f05c  da68ffeb   bl        #0x293cc ; open@plt
+0004f060  010070e3   cmn       r0, #1
+0004f064  c80085e5   str       r0, [r5, #0xc8]
+0004f068  3500000a   beq       #0x4f144
+0004f06c  0140a0e3   mov       r4, #1
+0004f070  6c509de5   ldr       r5, [sp, #0x6c]
+0004f074  0400a0e1   mov       r0, r4
+0004f078  009099e5   ldr       sb, [sb]
+0004f07c  090055e1   cmp       r5, sb
+0004f080  3001001a   bne       #0x4f548
+0004f084  74d08de2   add       sp, sp, #0x74
+0004f088  f08fbde8   pop       {r4, r5, r6, r7, r8, sb, sl, fp, pc}
+0004f08c  e0a49fe5   ldr       sl, [pc, #0x4e0] ; [0x0004f574]=0x001228e4
+0004f090  48408de2   add       r4, sp, #0x48
+0004f094  dcc49fe5   ldr       ip, [pc, #0x4dc] ; [0x0004f578]=0x001228e4
+0004f098  5c508de2   add       r5, sp, #0x5c
+0004f09c  0ab08fe0   add       fp, pc, sl
+0004f0a0  34608de2   add       r6, sp, #0x34
+0004f0a4  0ce08fe0   add       lr, pc, ip
+0004f0a8  03009be8   ldm       fp, {r0, r1}
+0004f0ac  34008de5   str       r0, [sp, #0x34]
+0004f0b0  3810cde5   strb      r1, [sp, #0x38]
+0004f0b4  07009ee8   ldm       lr, {r0, r1, r2}
+0004f0b8  070084e8   stm       r4, {r0, r1, r2}
+0004f0bc  b8049fe5   ldr       r0, [pc, #0x4b8] ; [0x0004f57c]=0x001228d8
+0004f0c0  00008fe0   add       r0, pc, r0
+0004f0c4  0d2800eb   bl        #0x59100
+0004f0c8  0020a0e3   mov       r2, #0
+0004f0cc  0500a0e1   mov       r0, r5
+0004f0d0  0210a0e1   mov       r1, r2
+0004f0d4  f868ffeb   bl        #0x294bc ; sem_init@plt
+0004f0d8  000050e3   cmp       r0, #0
+0004f0dc  d100001a   bne       #0x4f428
+0004f0e0  10708de2   add       r7, sp, #0x10
+0004f0e4  0700a0e1   mov       r0, r7
+0004f0e8  93f8ffeb   bl        #0x4d33c
+0004f0ec  8c249fe5   ldr       r2, [pc, #0x48c] ; [0x0004f580]=0xffffe760
+0004f0f0  0630a0e1   mov       r3, r6
+0004f0f4  0710a0e1   mov       r1, r7
+0004f0f8  02208fe0   add       r2, pc, r2
+0004f0fc  0c008de2   add       r0, sp, #0xc
+0004f100  5969ffeb   bl        #0x2966c ; pthread_create@plt
+0004f104  000050e3   cmp       r0, #0
+0004f108  9b00001a   bne       #0x4f37c
+0004f10c  0700a0e1   mov       r0, r7
+0004f110  fb68ffeb   bl        #0x29504 ; pthread_attr_destroy@plt
+0004f114  0500a0e1   mov       r0, r5
+0004f118  8f69ffeb   bl        #0x2975c ; sem_wait@plt
+0004f11c  000050e3   cmp       r0, #0
+0004f120  bdffff0a   beq       #0x4f01c
+0004f124  5f69ffeb   bl        #0x296a8 ; __errno_location@plt
+0004f128  54549fe5   ldr       r5, [pc, #0x454] ; [0x0004f584]=0x00177028
+0004f12c  0410a0e1   mov       r1, r4
+0004f130  05608fe0   add       r6, pc, r5
+0004f134  002090e5   ldr       r2, [r0]
+0004f138  490e86e2   add       r0, r6, #0x490
+0004f13c  1b68ffeb   bl        #0x291b0 ; msg_sprintf@plt
+0004f140  b5ffffea   b         #0x4f01c
+0004f144  9e1200eb   bl        #0x53bc4
+0004f148  00b0a0e1   mov       fp, r0
+0004f14c  5569ffeb   bl        #0x296a8 ; __errno_location@plt
+0004f150  00005be3   cmp       fp, #0
+0004f154  00a0a0e1   mov       sl, r0
+0004f158  1700000a   beq       #0x4f1bc
+0004f15c  00e090e5   ldr       lr, [r0]
+0004f160  0710a0e1   mov       r1, r7
+0004f164  1c049fe5   ldr       r0, [pc, #0x41c] ; [0x0004f588]=0x001228b4
+0004f168  542600e3   movw      r2, #0x654
+0004f16c  18c49fe5   ldr       ip, [pc, #0x418] ; [0x0004f58c]=0x00121c4c
+0004f170  00308fe0   add       r3, pc, r0
+0004f174  00e08de5   str       lr, [sp]
+0004f178  0c008fe0   add       r0, pc, ip
+0004f17c  cd1300eb   bl        #0x540b8
+0004f180  00109ae5   ldr       r1, [sl]
+0004f184  100051e3   cmp       r1, #0x10
+0004f188  1100000a   beq       #0x4f1d4
+0004f18c  020051e3   cmp       r1, #2
+0004f190  13005113   cmpne     r1, #0x13
+0004f194  0110a003   moveq     r1, #1
+0004f198  0010a013   movne     r1, #0
+0004f19c  1900000a   beq       #0x4f208
+0004f1a0  e8439fe5   ldr       r4, [pc, #0x3e8] ; [0x0004f590]=0x0019b6f4
+0004f1a4  04208fe0   add       r2, pc, r4
+0004f1a8  c86092e5   ldr       r6, [r2, #0xc8]
+0004f1ac  010076e3   cmn       r6, #1
+0004f1b0  adffff1a   bne       #0x4f06c
+0004f1b4  0140a0e1   mov       r4, r1
+0004f1b8  acffffea   b         #0x4f070
+0004f1bc  001090e5   ldr       r1, [r0]
+0004f1c0  0800a0e1   mov       r0, r8
+0004f1c4  5668ffeb   bl        #0x29324 ; msg_send_1@plt
+0004f1c8  00109ae5   ldr       r1, [sl]
+0004f1cc  100051e3   cmp       r1, #0x10
+0004f1d0  edffff1a   bne       #0x4f18c
+0004f1d4  7a1200eb   bl        #0x53bc4
+0004f1d8  000050e3   cmp       r0, #0
+0004f1dc  4c00000a   beq       #0x4f314
+0004f1e0  ac339fe5   ldr       r3, [pc, #0x3ac] ; [0x0004f594]=0x001214ac
+0004f1e4  572600e3   movw      r2, #0x657
+0004f1e8  a8039fe5   ldr       r0, [pc, #0x3a8] ; [0x0004f598]=0x0012284c
+0004f1ec  a8c39fe5   ldr       ip, [pc, #0x3a8] ; [0x0004f59c]=0x00121bc8
+0004f1f0  03e08fe0   add       lr, pc, r3
+0004f1f4  c51f8ee2   add       r1, lr, #0x314
+0004f1f8  00308fe0   add       r3, pc, r0
+0004f1fc  0c008fe0   add       r0, pc, ip
+0004f200  ac1300eb   bl        #0x540b8
+0004f204  050000ea   b         #0x4f220
+0004f208  5c1200eb   bl        #0x53b80
+0004f20c  000050e3   cmp       r0, #0
+0004f210  6900000a   beq       #0x4f3bc
+0004f214  20010ae3   movw      r0, #0xa120
+0004f218  070040e3   movt      r0, #7
+0004f21c  fd68ffeb   bl        #0x29618 ; usleep@plt
+0004f220  78b39fe5   ldr       fp, [pc, #0x378] ; [0x0004f5a0]=0x0019b674
+0004f224  0b108fe0   add       r1, pc, fp
+0004f228  c82091e5   ldr       r2, [r1, #0xc8]
+0004f22c  010072e3   cmn       r2, #1
+0004f230  8dffff1a   bne       #0x4f06c
+0004f234  00109ae5   ldr       r1, [sl]
+0004f238  020051e3   cmp       r1, #2
+0004f23c  13005113   cmpne     r1, #0x13
+0004f240  0110a003   moveq     r1, #1
+0004f244  0010a013   movne     r1, #0
+0004f248  d9ffff1a   bne       #0x4f1b4
+0004f24c  014054e2   subs      r4, r4, #1
+0004f250  7fffff1a   bne       #0x4f054
+0004f254  85ffffea   b         #0x4f070
+0004f258  0210a0e3   mov       r1, #2
+0004f25c  10008de2   add       r0, sp, #0x10
+0004f260  cc2000eb   bl        #0x57598
+0004f264  008050e2   subs      r8, r0, #0
+0004f268  6000000a   beq       #0x4f3f0
+0004f26c  435d87e2   add       r5, r7, #0x10c0
+0004f270  040bdded   vldr      d16, [sp, #0x10]
+0004f274  34a08de2   add       sl, sp, #0x34
+0004f278  347085e2   add       r7, r5, #0x34
+0004f27c  20639fe5   ldr       r6, [pc, #0x320] ; [0x0004f5a4]=0xffffebf0
+0004f280  8f0747f4   vst1.32   {d16}, [r7]
+0004f284  0a00a0e1   mov       r0, sl
+0004f288  2bf8ffeb   bl        #0x4d33c
+0004f28c  0a10a0e1   mov       r1, sl
+0004f290  0030a0e3   mov       r3, #0
+0004f294  06208fe0   add       r2, pc, r6
+0004f298  0c008de2   add       r0, sp, #0xc
+0004f29c  f268ffeb   bl        #0x2966c ; pthread_create@plt
+0004f2a0  00b050e2   subs      fp, r0, #0
+0004f2a4  2500001a   bne       #0x4f340
+0004f2a8  0a00a0e1   mov       r0, sl
+0004f2ac  9468ffeb   bl        #0x29504 ; pthread_attr_destroy@plt
+0004f2b0  6effffea   b         #0x4f070
+0004f2b4  ec829fe5   ldr       r8, [pc, #0x2ec] ; [0x0004f5a8]=0x00122448
+0004f2b8  0010a0e3   mov       r1, #0
+0004f2bc  08008fe0   add       r0, pc, r8
+0004f2c0  6868ffeb   bl        #0x29468 ; access@plt
+0004f2c4  010070e3   cmn       r0, #1
+0004f2c8  1600001a   bne       #0x4f328
+0004f2cc  6bf8ffeb   bl        #0x4d480
+0004f2d0  020050e3   cmp       r0, #2
+0004f2d4  ec0084e5   str       r0, [r4, #0xec]
+0004f2d8  3fffff1a   bne       #0x4efdc
+0004f2dc  381200eb   bl        #0x53bc4
+0004f2e0  004050e2   subs      r4, r0, #0
+0004f2e4  8d00000a   beq       #0x4f520
+0004f2e8  bce29fe5   ldr       lr, [pc, #0x2bc] ; [0x0004f5ac]=0x001213a0
+0004f2ec  162600e3   movw      r2, #0x616
+0004f2f0  b8c29fe5   ldr       ip, [pc, #0x2b8] ; [0x0004f5b0]=0x001225a4
+0004f2f4  0040a0e3   mov       r4, #0
+0004f2f8  b4829fe5   ldr       r8, [pc, #0x2b4] ; [0x0004f5b4]=0x00121abc
+0004f2fc  0e008fe0   add       r0, pc, lr
+0004f300  c51f80e2   add       r1, r0, #0x314
+0004f304  0c308fe0   add       r3, pc, ip
+0004f308  08008fe0   add       r0, pc, r8
+0004f30c  691300eb   bl        #0x540b8
+0004f310  56ffffea   b         #0x4f070
+0004f314  9c129fe5   ldr       r1, [pc, #0x29c] ; [0x0004f5b8]=0x00176e40
+0004f318  01208fe0   add       r2, pc, r1
+0004f31c  4b0e82e2   add       r0, r2, #0x4b0
+0004f320  6868ffeb   bl        #0x294c8 ; msg_send@plt
+0004f324  bdffffea   b         #0x4f220
+0004f328  141200eb   bl        #0x53b80
+0004f32c  000050e3   cmp       r0, #0
+0004f330  6600000a   beq       #0x4f4d0
+0004f334  0120a0e3   mov       r2, #1
+0004f338  ec2084e5   str       r2, [r4, #0xec]
+0004f33c  26ffffea   b         #0x4efdc
+0004f340  1f1200eb   bl        #0x53bc4
+0004f344  004050e2   subs      r4, r0, #0
+0004f348  5a00000a   beq       #0x4f4b8
+0004f34c  68029fe5   ldr       r0, [pc, #0x268] ; [0x0004f5bc]=0x0012133c
+0004f350  632ea0e3   mov       r2, #0x630
+0004f354  64829fe5   ldr       r8, [pc, #0x264] ; [0x0004f5c0]=0x001225a8
+0004f358  0040a0e3   mov       r4, #0
+0004f35c  60529fe5   ldr       r5, [pc, #0x260] ; [0x0004f5c4]=0x00121a54
+0004f360  00c08fe0   add       ip, pc, r0
+0004f364  00b08de5   str       fp, [sp]
+0004f368  c51f8ce2   add       r1, ip, #0x314
+0004f36c  08308fe0   add       r3, pc, r8
+0004f370  05008fe0   add       r0, pc, r5
+0004f374  4f1300eb   bl        #0x540b8
+0004f378  3cffffea   b         #0x4f070
+0004f37c  ff1100eb   bl        #0x53b80
+0004f380  000050e3   cmp       r0, #0
+0004f384  60ffff1a   bne       #0x4f10c
+0004f388  0d1200eb   bl        #0x53bc4
+0004f38c  000050e3   cmp       r0, #0
+0004f390  6700000a   beq       #0x4f534
+0004f394  2c829fe5   ldr       r8, [pc, #0x22c] ; [0x0004f5c8]=0x001212f8
+0004f398  bb2e00e3   movw      r2, #0xebb
+0004f39c  28b29fe5   ldr       fp, [pc, #0x228] ; [0x0004f5cc]=0x00122620
+0004f3a0  28c29fe5   ldr       ip, [pc, #0x228] ; [0x0004f5d0]=0x00121a14
+0004f3a4  08a08fe0   add       sl, pc, r8
+0004f3a8  0b308fe0   add       r3, pc, fp
+0004f3ac  cb1f8ae2   add       r1, sl, #0x32c
+0004f3b0  0c008fe0   add       r0, pc, ip
+0004f3b4  3f1300eb   bl        #0x540b8
+0004f3b8  53ffffea   b         #0x4f10c
+0004f3bc  001200eb   bl        #0x53bc4
+0004f3c0  000050e3   cmp       r0, #0
+0004f3c4  2c00000a   beq       #0x4f47c
+0004f3c8  04e29fe5   ldr       lr, [pc, #0x204] ; [0x0004f5d4]=0x001212c4
+0004f3cc  5b2600e3   movw      r2, #0x65b
+0004f3d0  00c29fe5   ldr       ip, [pc, #0x200] ; [0x0004f5d8]=0x00122698
+0004f3d4  00b29fe5   ldr       fp, [pc, #0x200] ; [0x0004f5dc]=0x001219e0
+0004f3d8  0e008fe0   add       r0, pc, lr
+0004f3dc  c51f80e2   add       r1, r0, #0x314
+0004f3e0  0c308fe0   add       r3, pc, ip
+0004f3e4  0b008fe0   add       r0, pc, fp
+0004f3e8  321300eb   bl        #0x540b8
+0004f3ec  88ffffea   b         #0x4f214
+0004f3f0  f31100eb   bl        #0x53bc4
+0004f3f4  004050e2   subs      r4, r0, #0
+0004f3f8  2400000a   beq       #0x4f490
+0004f3fc  dc419fe5   ldr       r4, [pc, #0x1dc] ; [0x0004f5e0]=0x00121290
+0004f400  222600e3   movw      r2, #0x622
+0004f404  d8a19fe5   ldr       sl, [pc, #0x1d8] ; [0x0004f5e4]=0x001224d0
+0004f408  d8619fe5   ldr       r6, [pc, #0x1d8] ; [0x0004f5e8]=0x001219ac
+0004f40c  04708fe0   add       r7, pc, r4
+0004f410  0a308fe0   add       r3, pc, sl
+0004f414  c51f87e2   add       r1, r7, #0x314
+0004f418  06008fe0   add       r0, pc, r6
+0004f41c  0840a0e1   mov       r4, r8
+0004f420  241300eb   bl        #0x540b8
+0004f424  11ffffea   b         #0x4f070
+0004f428  9e68ffeb   bl        #0x296a8 ; __errno_location@plt
+0004f42c  b8719fe5   ldr       r7, [pc, #0x1b8] ; [0x0004f5ec]=0x00176d24
+0004f430  0410a0e1   mov       r1, r4
+0004f434  07308fe0   add       r3, pc, r7
+0004f438  002090e5   ldr       r2, [r0]
+0004f43c  470e83e2   add       r0, r3, #0x470
+0004f440  5a67ffeb   bl        #0x291b0 ; msg_sprintf@plt
+0004f444  f4feffea   b         #0x4f01c
+0004f448  dd1100eb   bl        #0x53bc4
+0004f44c  000050e3   cmp       r0, #0
+0004f450  1300000a   beq       #0x4f4a4
+0004f454  94019fe5   ldr       r0, [pc, #0x194] ; [0x0004f5f0]=0x00121238
+0004f458  3d2600e3   movw      r2, #0x63d
+0004f45c  90819fe5   ldr       r8, [pc, #0x190] ; [0x0004f5f4]=0x001224f0
+0004f460  90a19fe5   ldr       sl, [pc, #0x190] ; [0x0004f5f8]=0x00121954
+0004f464  00108fe0   add       r1, pc, r0
+0004f468  08308fe0   add       r3, pc, r8
+0004f46c  c51f81e2   add       r1, r1, #0x314
+0004f470  0a008fe0   add       r0, pc, sl
+0004f474  0f1300eb   bl        #0x540b8
+0004f478  e7feffea   b         #0x4f01c
+0004f47c  78319fe5   ldr       r3, [pc, #0x178] ; [0x0004f5fc]=0x00176cd8
+0004f480  03b08fe0   add       fp, pc, r3
+0004f484  130d8be2   add       r0, fp, #0x4c0
+0004f488  0e68ffeb   bl        #0x294c8 ; msg_send@plt
+0004f48c  60ffffea   b         #0x4f214
+0004f490  68119fe5   ldr       r1, [pc, #0x168] ; [0x0004f600]=0x00176cc4
+0004f494  01208fe0   add       r2, pc, r1
+0004f498  110d82e2   add       r0, r2, #0x440
+0004f49c  0968ffeb   bl        #0x294c8 ; msg_send@plt
+0004f4a0  f2feffea   b         #0x4f070
+0004f4a4  58419fe5   ldr       r4, [pc, #0x158] ; [0x0004f604]=0x00176cb0
+0004f4a8  04e08fe0   add       lr, pc, r4
+0004f4ac  460e8ee2   add       r0, lr, #0x460
+0004f4b0  0468ffeb   bl        #0x294c8 ; msg_send@plt
+0004f4b4  d8feffea   b         #0x4f01c
+0004f4b8  48319fe5   ldr       r3, [pc, #0x148] ; [0x0004f608]=0x00176c98
+0004f4bc  0b10a0e1   mov       r1, fp
+0004f4c0  03e08fe0   add       lr, pc, r3
+0004f4c4  450e8ee2   add       r0, lr, #0x450
+0004f4c8  9567ffeb   bl        #0x29324 ; msg_send_1@plt
+0004f4cc  e7feffea   b         #0x4f070
+0004f4d0  bb1100eb   bl        #0x53bc4
+0004f4d4  000050e3   cmp       r0, #0
+0004f4d8  0900000a   beq       #0x4f504
+0004f4dc  28e19fe5   ldr       lr, [pc, #0x128] ; [0x0004f60c]=0x001211b0
+0004f4e0  eb2fa0e3   mov       r2, #0x3ac
+0004f4e4  24119fe5   ldr       r1, [pc, #0x124] ; [0x0004f610]=0x00122224
+0004f4e8  24519fe5   ldr       r5, [pc, #0x124] ; [0x0004f614]=0x001218cc
+0004f4ec  0e008fe0   add       r0, pc, lr
+0004f4f0  01308fe0   add       r3, pc, r1
+0004f4f4  c41080e2   add       r1, r0, #0xc4
+0004f4f8  05008fe0   add       r0, pc, r5
+0004f4fc  ed1200eb   bl        #0x540b8
+0004f500  8bffffea   b         #0x4f334
+0004f504  0ca19fe5   ldr       sl, [pc, #0x10c] ; [0x0004f618]=0x00176c50
+0004f508  0ab08fe0   add       fp, pc, sl
+0004f50c  0f0d8be2   add       r0, fp, #0x3c0
+0004f510  ec67ffeb   bl        #0x294c8 ; msg_send@plt
+0004f514  01c0a0e3   mov       ip, #1
+0004f518  ecc084e5   str       ip, [r4, #0xec]
+0004f51c  aefeffea   b         #0x4efdc
+0004f520  f4b09fe5   ldr       fp, [pc, #0xf4] ; [0x0004f61c]=0x00176c34
+0004f524  0b308fe0   add       r3, pc, fp
+0004f528  430e83e2   add       r0, r3, #0x430
+0004f52c  e567ffeb   bl        #0x294c8 ; msg_send@plt
+0004f530  cefeffea   b         #0x4f070
+0004f534  e4109fe5   ldr       r1, [pc, #0xe4] ; [0x0004f620]=0x00176c20
+0004f538  01308fe0   add       r3, pc, r1
+0004f53c  120d83e2   add       r0, r3, #0x480
+0004f540  e067ffeb   bl        #0x294c8 ; msg_send@plt
+0004f544  f0feffea   b         #0x4f10c
+0004f548  ba67ffeb   bl        #0x29438 ; __stack_chk_fail@plt
+0004f54c  e0ac1900   andseq    sl, sb, r0, ror #25
+0004f550  e4020000   andeq     r0, r0, r4, ror #5
+0004f554  e4b81900   andseq    fp, sb, r4, ror #17
+0004f558  b8b81900   ldrheq    fp, [sb], -r8
+0004f55c  44291200   andseq    r2, r2, r4, asr #18
+0004f560  d8291200   ldrsbeq   r2, [r2], -r8
+0004f564  60161200   andseq    r1, r2, r0, ror #12
+0004f568  18711700   andseq    r7, r7, r8, lsl r1
+0004f56c  00291200   andseq    r2, r2, r0, lsl #18
+0004f570  4cb81900   andseq    fp, sb, ip, asr #16
+0004f574  e4281200   andseq    r2, r2, r4, ror #17
+0004f578  e4281200   andseq    r2, r2, r4, ror #17
+0004f57c  d8281200   ldrsbeq   r2, [r2], -r8

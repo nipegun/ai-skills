@@ -1,0 +1,212 @@
+# Procedimiento de flasheo — Quectel EM061K-GL (CAB 01.017)
+
+**Estado:** procedimiento preparado, **no ejecutable todavía** por falta de
+entrada EDL. Este documento no es una autorización: cada fase requiere
+confirmación explícita en la sesión en que se vaya a ejecutar.
+
+**Paquete:** `EM061KGLAAR01A02M2G_01.017.01.017.cab`
+**SHA-256:** `0c8e154a5ec1f7daf10189ab74dd837e1018823f051d13a2c613647f1832ebfc`
+**Firmware actual del módem:** `EM061KGLAAR01A02M2G_01.015` (de fábrica)
+
+---
+
+## 0. Advertencia
+
+- El plan **borra los sectores 0–639**, que contienen `sbl1`, y programa
+  `sbl1.mbn` **el último**. Un corte en esa ventana deja el módem sin arranque
+  normal.
+- **No existe copia de NAND.** La Fase 3 la crea; sin ella no se pasa a la
+  Fase 4.
+- El XML contiene atributos propietarios Quectel que el `qdl` genérico de
+  Debian descarta. Usar una herramienta que no los respete produce una
+  operación distinta y potencialmente destructiva.
+- No sustituir imágenes, XML ni programador. El paquete va firmado.
+
+---
+
+## 1. Requisitos
+
+| Requisito | Comprobación |
+|---|---|
+| Entrada EDL `05c6:9008` reproducible | `lsusb -d 05c6:9008` |
+| Programador aceptado en RAM | Salida de Sahara sin error |
+| `qdl` con extensión Quectel | Ver §6 |
+| Copia de NAND verificada | Ver §4 |
+| Alimentación estable | Cargador conectado, batería > 50 % |
+| Suspensión deshabilitada | `systemctl mask sleep.target suspend.target` |
+| ModemManager detenido | `systemctl stop ModemManager` |
+
+---
+
+## 2. Fase 1 — Verificar identidad antes de cualquier escritura
+
+```bash
+# El módem debe ser el esperado y estar en 01.015
+sudo qmicli -d /dev/cdc-wdm1 --device-open-qmi --dms-get-model
+sudo qmicli -d /dev/cdc-wdm1 --device-open-qmi --dms-get-revision
+lsusb -d 2c7c:6008
+
+# El paquete debe ser el auditado
+sha256sum EM061KGLAAR01A02M2G_01.017.01.017.cab
+# debe devolver 0c8e154a...ebfc
+```
+
+Si el modelo, la revisión o el hash no coinciden, **detenerse**.
+
+---
+
+## 3. Fase 2 — Entrar en EDL
+
+Criterio de éxito único: el dispositivo reenumera como `05c6:9008`.
+
+### Vía A — QDU por MBIM (la oficial)
+
+```text
+MBIM -> Quectel QDU Reboot Type EDL -> 05c6:9008
+```
+
+Requiere composición MBIM (`cdc_mbim`, interfaz de control `02/0e`). El
+constructor implicado es `mbim_message_qdu_quectel_reboot_set_new()` con
+`MBIM_QDU_QUECTEL_REBOOT_TYPE_EDL`.
+
+**No inventar el comando de `mbimcli`**: verificar la sintaxis exacta contra la
+versión instalada (`mbimcli --help-all`) antes de usarla. Si el transporte
+MBIM no existe, esta vía no está disponible.
+
+### Vía B — QCDM
+
+Trama documentada: `4b 65 01 00 54 0f 7e`. Requiere un puerto QCDM auténtico.
+Los tres transportes de esta unidad la rechazaron; no repetirla sobre un canal
+elegido a ciegas.
+
+### Vía C — QMI DMS boot-and-hold
+
+Operaciones `0x003E` y `0x004F/0x0050`. En esta unidad devolvieron
+`WmsInvalidMessageId (57)`. No insistir sin firmware o composición nuevos.
+
+### Si no aparece `05c6:9008`
+
+Detenerse. No hay nada que programar. Registrar el estado y no continuar.
+
+---
+
+## 4. Fase 3 — Leer la NAND (obligatoria, antes de escribir)
+
+Objetivo: copia de la partición física 0 completa.
+
+```text
+Sectores: 131.072
+Bytes por sector: 2.048
+Total: 268.435.456 bytes (256 MiB)
+```
+
+Con `qdl` y un XML de sólo lectura (`read-nand0.xml`):
+
+```bash
+sudo qdl --storage emmc firehose-prog.mbn read-nand0.xml
+```
+
+Verificar:
+
+```bash
+ls -l nand0.bin          # debe medir 268435456 bytes
+sha256sum nand0.bin      # guardar el hash
+```
+
+**Si la copia no se obtiene o el tamaño no coincide, no pasar a la Fase 4.**
+Guardar la copia fuera del equipo antes de continuar.
+
+---
+
+## 5. Fase 4 — Escribir
+
+Sólo con la Fase 3 completada y verificada.
+
+```bash
+sudo qdl --storage emmc firehose-prog.mbn firehose-rawprogram.xml
+```
+
+Plan que ejecutará:
+
+| Operación | Cantidad |
+|---|---:|
+| Borrado propietario Quectel | 1 |
+| Borrados NAND normales | 13 |
+| Programaciones | 13 |
+| `patch` | 0 |
+
+El primer borrado es el propietario:
+
+```xml
+<erase a_rawdata_start_sector="13952" b_rawdata_num_sector="512"
+       c_project_name="EM061KGL" d_project_type="STD" vendor="quectel" />
+```
+
+Orden de programación: `partition_complete`, `tz`, `devcfg`, `rpm`,
+`appsboot`, `boot.img`, `NON-HLOS.ubi`, `boot.img`, `recoveryfs`,
+`ql-mbn.ubi`, `sysfs`, `usrdata.ubi` y **`sbl1.mbn` al final**.
+
+No interrumpir. No suspender. No desconectar.
+
+---
+
+## 6. Sobre `qdl`
+
+| Versión | Comportamiento |
+|---|---|
+| `qdl` 1.0 (Debian) | No interpreta los atributos Quectel ni `physical_partition_number`; no sirve para este XML |
+| Compilación parcheada del expediente | SHA-256 `<HASH_COMPILACION_LOCAL_OMITIDO>`; código no disponible |
+
+Parches necesarios: transmitir los cinco atributos Quectel, incluir
+`physical_partition_number` en borrados normales, no inventar `last_sector`,
+aceptar `program` sin `label`, sincronizar lecturas antes del primer borrado.
+
+Si no se dispone de una herramienta equivalente verificada, **no ejecutar la
+Fase 4**.
+
+---
+
+## 7. Fase 5 — Verificar el resultado
+
+```bash
+# Tras el reinicio previsto por el programador
+lsusb -d 2c7c:6008
+sudo qmicli -d /dev/cdc-wdm1 --device-open-qmi --dms-get-revision
+mmcli -L
+```
+
+Éxito esperado:
+
+- firmware `EM061KGLAAR01A02M2G_01.017.01.017`;
+- composición MBIM o RmNet **con radio operativa**;
+- ModemManager reconoce el módem.
+
+Resultado posible no deseado: arranca pero sigue en RmNet y `low-power`.
+En ese caso, **no reflashear automáticamente**; registrar e investigar.
+
+---
+
+## 8. Recuperación ante fallos
+
+| Fase | Estado | Respuesta |
+|---|---|---|
+| Antes de EDL | NAND intacta | Registrar y detenerse |
+| En EDL, antes del primer borrado | NAND intacta | Salir y reiniciar |
+| Durante borrados o programación | Arranque no fiable | Mantener alimentación y recuperar por EDL |
+| Tras programar, antes de reiniciar | Carga posiblemente completa | Usar el reinicio previsto |
+| Arranca pero sigue RmNet | Actualización sin restaurar composición | No reflashear en bucle |
+
+---
+
+## 9. Anexo — Datos del paquete
+
+| Archivo | SHA-256 |
+|---|---|
+| `firehose-prog.mbn` | `60372b8c6efbc830cb40c3e066001f7bf8cc4b3881f25f543ece8cb7908bbddc` |
+| `firehose-rawprogram.xml` | `7f9963e318f4e9c10481aad0b499cd3a174962b612d2fb796791419a90b6796e` |
+| `sbl1.mbn` | `654f718bc8bd466e4c9eaddea91e3774e2698c2c851aee5b42a2751cf3557fd2` |
+
+GUID del componente: `8de4c5fc-2ae8-5c18-8c52-847aa764ccc8`
+Identidad de destino: `USB\VID_2C7C&PID_6008&REV_0504&CARRIER_ROW_GENERIC_3GPP`
+
+Ver la auditoría completa en `informe-auditoria-firmware-EM061KGL_01.017.md`.

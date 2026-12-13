@@ -1,0 +1,4 @@
+interface:
+  display_name: "Linux Filesystem Replicator (Local)"
+  short_description: "Replicate local Linux filesystems and folders with rsync"
+  default_prompt: "Use $linux-filesystem-replicator-local to preview and replicate a local Linux filesystem or directory onto another local mount point or folder with rsync."

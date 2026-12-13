@@ -1,0 +1,321 @@
+# Recuperación del módem WWAN Quectel EM061K-GL
+
+Portátil **Lenovo ThinkPad L14 Gen 6** (`21SECTO1WW`) con **Debian 13 trixie**,
+kernel 6.12.107. Módem **Quectel EM061K-GL**, USB `2c7c:6008`, firmware
+`EM061KGLAAR01A02M2G_01.015`.
+
+Documenta cómo se dejó el módem accesible por QMI y cuál es el bloqueo que
+queda pendiente.
+
+---
+
+## 1. Punto de partida
+
+El módulo enumeraba pero no lo usaba nadie:
+
+```
+$ lsusb -t
+|__ Port 004: Dev 004, If 0, Class=Vendor Specific Class, Driver=[none], 480M
+|__ Port 004: Dev 004, If 2, Class=Vendor Specific Class, Driver=[none], 480M
+```
+
+Sin driver, sin `/dev/cdc-wdm*`, sin `wwan0` y `mmcli -L` decía
+`No modems were found`.
+
+La composición actual es `DIAG_SER_RMNET`, con sólo dos interfaces:
+
+| Interfaz | `iInterface` | Clase | Endpoints |
+|---|---|---|---|
+| 0 | `RmNet` | ff/ff/ff | interrupt IN + bulk IN + bulk OUT |
+| 2 | `GPS`   | ff/ff/ff | interrupt IN |
+
+El kernel además avisa de que el descriptor es irregular (declara
+`bNumInterfaces=2` pero numera las interfaces 0 y 2, sin la 1):
+
+```
+usb 3-4: config 1 has an invalid interface number: 2 but max is 1
+usb 3-4: config 1 has no interface number 1
+```
+
+**No hay puerto AT ni DIAG.** La interfaz 2 sólo tiene un endpoint de
+interrupción, así que `option` tampoco puede crear un `ttyUSB` con ella.
+
+De fábrica, este módulo en ThinkPad viene en **MBIM** (interfaces 0+1) + la
+interfaz 2. Que ahora haya `RmNet` en la 0 significa que en algún momento se
+ejecutó `AT+QCFG="usbnet",0`. Al perder MBIM se perdió el único canal AT que
+existía (`mbimcli --quectel-set-command='at,...'`).
+
+---
+
+## 2. Por qué no funcionaba: dos capas
+
+### 2.1. El PID no está en la tabla de `qmi_wwan`
+
+`qmi_wwan` conoce muchos Quectel (`0122`, `0125`, `0306`, `0512`, `0620`,
+`0800`, `0801`…) pero **no** `6008`:
+
+```bash
+modinfo qmi_wwan | grep -i 2c7c
+```
+
+Se resuelve registrando el ID dinámicamente:
+
+```bash
+modprobe qmi_wwan
+echo "2c7c 6008 ff" > /sys/bus/usb/drivers/qmi_wwan/new_id
+```
+
+El tercer campo (`ff`) es `bInterfaceClass`. Con esto aparecen `/dev/cdc-wdm1`
+y `wwan0`. La interfaz 2 (GPS) también intenta enlazarse y falla con `-22`; es
+inofensivo, no tiene endpoints bulk.
+
+### 2.2. El quirk DTR — la parte que no es evidente
+
+Con el driver enlazado, **todo QMI seguía dando timeout**:
+
+```
+error: couldn't create client for the 'dms' service:
+CID allocation failed in the CTL client: Transaction timed out
+```
+
+Los módulos Quectel ignoran el tráfico QMI mientras el host no afirme **DTR**.
+Por eso todas las entradas Quectel de `qmi_wwan.c` usan `QMI_QUIRK_SET_DTR`:
+el driver manda un `SET_CONTROL_LINE_STATE` al enlazar. Pero ese quirk viaja en
+`driver_info` de la tabla estática, y al enlazar por `new_id` el `driver_info`
+va vacío, así que **el DTR nunca se envía**.
+
+La solución es mandarlo a mano por usbfs, con la interfaz libre (usbfs exige
+reclamarla, y el kernel no la cede si tiene driver):
+
+```bash
+echo "3-4:1.0" > /sys/bus/usb/drivers/qmi_wwan/unbind
+em061k-usb-dtr /dev/bus/usb/003/004 0 3      # CDC SET_CONTROL_LINE_STATE, DTR|RTS
+echo "3-4:1.0" > /sys/bus/usb/drivers/qmi_wwan/bind
+```
+
+Tras esto QMI responde:
+
+```
+$ qmicli -d /dev/cdc-wdm1 --get-service-version-info
+ctl (1.5), wds (1.119), dms (1.0), nas (1.25), ... at (1.4), uim (1.77), ...
+```
+
+y ModemManager reconoce el módem entero (modelo, IMEI, bandas, SIM lista con
+PIN desactivado).
+
+---
+
+## 3. El script: `EM061K-GL_En-RmNet_Enlazar-driver-Y-DTR-exponiendo-puerto-QMI.sh`
+
+Un único fichero bash, autocontenido, en la raíz del proyecto. **No hay nada
+instalado en el sistema que se ejecute solo**: se lanza a mano para dejar
+operativo el puerto QMI mientras el módulo está en RmNet. No conmuta la
+composición: RmNet sigue siendo RmNet, y RmNet *es* el modo QMI — lo que faltaba
+era el enlace del driver y el DTR.
+
+```bash
+sudo ./EM061K-GL_En-RmNet_Enlazar-driver-Y-DTR-exponiendo-puerto-QMI.sh              # prepara el módem
+sudo ./EM061K-GL_En-RmNet_Enlazar-driver-Y-DTR-exponiendo-puerto-QMI.sh --status     # estado actual
+sudo ./EM061K-GL_En-RmNet_Enlazar-driver-Y-DTR-exponiendo-puerto-QMI.sh --install    # (opcional) automatizarlo al arranque
+sudo ./EM061K-GL_En-RmNet_Enlazar-driver-Y-DTR-exponiendo-puerto-QMI.sh --uninstall  # quitar esa automatización
+```
+
+### 3.1. Pasos que ejecuta
+
+| # | Paso | Por qué |
+|---|---|---|
+| 1 | `modprobe qmi_wwan` | No se carga solo: ningún ID de su tabla coincide |
+| 2 | Busca el `2c7c:6008` recorriendo `/sys/bus/usb/devices/*` | Para no depender de que sea `3-4`; si cambia de puerto sigue valiendo |
+| 3 | Localiza la interfaz con `bInterfaceNumber == 00` | Es la RmNet; la 2 es GPS y no sirve |
+| 4 | Comprueba que su `bInterfaceClass` sea `ff` | Si vuelve MBIM será `02` y el script sale sin tocar nada: de MBIM se encarga el kernel solo |
+| 5 | `echo on > power/control` | Un autosuspend del puerto haría perder el estado DTR |
+| 6 | `echo "2c7c 6008 ff" > .../qmi_wwan/new_id` | Registra el ID dinámico; si ya estaba, el `EEXIST` se ignora |
+| 7 | `unbind` de la interfaz si está enlazada | El `new_id` la enlaza al instante, y usbfs no puede reclamar una interfaz con driver |
+| 8 | Manda el DTR por usbfs | El paso clave (ver 2.2) |
+| 9 | `bind` de la interfaz | Vuelve a enlazar `qmi_wwan`, ya con el DTR afirmado |
+| 10 | Reinicia ModemManager si está activo y espera 12 s | Para que sondee el `cdc-wdm` recién aparecido |
+
+El orden **7 → 8 → 9 no es intercambiable**: el DTR sólo se puede mandar con la
+interfaz sin driver, pero el módulo conserva ese estado después, así que al
+volver a enlazar `qmi_wwan` ya encuentra el canal QMI despierto.
+
+Es idempotente: se puede lanzar las veces que haga falta, y si el módulo no
+está conectado sale con 0 sin hacer nada.
+
+### 3.2. Por qué el DTR va en Python dentro del script
+
+Bash no puede hacer `ioctl`, y el `SET_CONTROL_LINE_STATE` es una transferencia
+de control USB. El script lleva embebido un bloque Python (heredoc) que hace
+tres `ioctl` sobre `/dev/bus/usb/BBB/DDD`:
+
+1. `USBDEVFS_CLAIMINTERFACE` — usbfs no permite transferencias de control
+   dirigidas a una interfaz sin reclamarla antes.
+2. `USBDEVFS_CONTROL` con `bmRequestType=0x21`, `bRequest=0x22`, `wValue=3`
+   (bit 0 = DTR, bit 1 = RTS), `wIndex` = nº de interfaz.
+3. `USBDEVFS_RELEASEINTERFACE`.
+
+---
+
+## 4. Comprobar que funciona
+
+```bash
+sudo ./EM061K-GL_En-RmNet_Enlazar-driver-Y-DTR-exponiendo-puerto-QMI.sh --status
+```
+
+Lo esperado:
+
+```
+--- USB ---
+Bus 003 Device 004: ID 2c7c:6008 Quectel Wireless Solutions Co., Ltd. EM061K-GL
+    |__ Port 004: Dev 004, If 0, Class=Vendor Specific Class, Driver=qmi_wwan, 480M
+--- puertos ---
+crw------- 1 root root 180, 1 /dev/cdc-wdm1
+wwan0            DOWN           <POINTOPOINT,MULTICAST,NOARP>
+--- QMI ---
+	Model: 'EM061K-GL'
+	Mode: 'low-power'
+--- ModemManager ---
+    /org/freedesktop/ModemManager1/Modem/0 [Quectel] EM061K-GL
+```
+
+Si `qmicli` da `Transaction timed out`, es que falta el DTR: relanzar el
+script sin argumentos.
+
+Probado en caliente forzando la pérdida del DTR con una re-enumeración USB
+(`echo 0 > /sys/bus/usb/devices/3-4/authorized`, luego `1`): el módulo queda
+mudo y una sola ejecución del script lo devuelve a operativo.
+
+---
+
+## 5. Qué toca del sistema y cómo deshacerlo
+
+Ejecutado sin argumentos, el script **no deja nada persistente**: sólo cambia
+estado en tiempo de ejecución (módulo cargado, ID dinámico, enlace del driver,
+DTR), y todo eso se pierde al reiniciar. Para volver al punto de partida basta
+con reiniciar, o:
+
+```bash
+echo "3-4:1.0" | sudo tee /sys/bus/usb/drivers/qmi_wwan/unbind
+echo "2c7c 6008" | sudo tee /sys/bus/usb/drivers/qmi_wwan/remove_id
+```
+
+Si en algún momento se usó `--install`, quitarlo con `--uninstall`, que borra
+`/etc/systemd/system/em061k-qmi.service`,
+`/etc/udev/rules.d/99-em061k-qmi.rules` y la copia en
+`/usr/local/sbin/em061k-qmi-setup`.
+
+Aparte del script, lo único que queda en el sistema es `/opt/fcc_lenovo` (la
+herramienta de desbloqueo de Lenovo, ver punto 6). No se ejecuta sola; se borra
+con `sudo rm -rf /opt/fcc_lenovo`.
+
+---
+
+## 6. Lo que sigue bloqueado: la radio
+
+Con QMI funcionando, el módem sigue en `low-power` y **no se puede encender**:
+
+```
+$ qmicli -d /dev/cdc-wdm1 --dms-set-operating-mode=online
+error: couldn't set operating mode: QMI protocol error (47): 'UnknownError'
+```
+
+Falla con *todos* los valores, incluso poniendo `low-power`, que ya está
+puesto. No es que rechace encender: rechaza el mensaje entero. Es el bloqueo
+**FCC/DPR de Lenovo**.
+
+La herramienta oficial es
+[lenovo-wwan-unlock](https://github.com/lenovo/lenovo-wwan-unlock), y tiene un
+script justo para nuestro `2c7c:6008` (*"Quectel EM061K FCC Lock Mechanism"*).
+Pero su binario `DPR_Fcc_unlock_service` desbloquea **por MBIM**
+(`init_modemauth_srvc_mbim`, `/dev/wwan0mbim0`); ejecutándolo en la composición
+actual se queda en su bucle *"Retrying to check, if MBIM device is ready"*.
+Está desplegado en `/opt/fcc_lenovo` para cuando vuelva MBIM.
+
+Vías descartadas para conseguir un canal AT sin MBIM:
+
+- `option` sobre la interfaz 2 → no tiene endpoints bulk, no da `ttyUSB`.
+- Servicio QMI `at (0x08)` → es ATCoP: sirve para que el módem *reenvíe* AT al
+  host, no para inyectarlos.
+- `qmicli --atr-send` (AT Relay de libqmi) → `InvalidServiceType`, el módulo no
+  expone ese servicio.
+
+### 6.1. Reset de fábrica: probado y descartado
+
+`--dms-restore-factory-defaults` es la **única** escritura DMS que el firmware
+acepta:
+
+```
+$ qmicli -p -d /dev/cdc-wdm1 --dms-restore-factory-defaults=000000
+[/dev/cdc-wdm1] Factory defaults restored
+Device needs to get power-cycled for reset to take effect.
+```
+
+Tras el reset el módulo dejó de contestar a QMI hasta el corte de
+alimentación. Re-enumerar por USB no bastó
+(`echo 0/1 > /sys/bus/usb/devices/3-4/authorized`): el módulo no se reinicia.
+
+**Resultado tras apagado completo y encendido (30-ago-2026):** el módulo
+arranca de cero pero **la composición sigue siendo `RmNet`** y la radio sigue
+bloqueada. `--dms-restore-factory-defaults` no toca el ajuste `usbnet`.
+Vía descartada.
+
+Lo que sí quedó comprobado en ese arranque es que el procedimiento del punto 3
+deja el módem operativo por QMI en una sola pasada
+(`em061k-qmi: qmi_wwan enlazado a 3-4:1.0 con DTR activo`, `cdc-wdm1`, `wwan0`
+en raw-ip y ModemManager reconociéndolo).
+
+### 6.2. El bloqueo está confirmado como política de firmware
+
+Los códigos de error distinguen dos cosas, y aquí está la prueba:
+
+| Comando | Error | Significado |
+|---|---|---|
+| `--dms-set-boot-image-download-mode` | 57 `WmsInvalidMessageId` | mensaje **no implementado** |
+| `--dms-set-fcc-authentication` | 57 `WmsInvalidMessageId` | mensaje **no implementado** |
+| `--dms-set-operating-mode` (cualquier valor) | 47 `UnknownError` | mensaje **implementado, pero rechazado** |
+
+Es decir: el DMS de esta composición es un stub con muy pocos mensajes, y
+`SetOperatingMode` sí existe pero el firmware se niega a ejecutarlo. Eso es
+exactamente el bloqueo FCC/DPR, no una carencia del interfaz.
+
+También se descartó que fuese cosa de la SIM: se verificó el PIN2
+(`qmicli --uim-verify-pin=PIN2,<PIN2>` → `PIN verified successfully`, sin gastar
+intentos) y la radio sigue rechazando el encendido con el mismo error 47. El
+`fixed-dialing` de la SIM no tiene nada que ver.
+
+### 6.3. Vías que quedan
+
+1. **Windows con el driver WWAN de Lenovo/Quectel** y QSwitchPortTool o el
+   puerto AT que exponga ese driver, para ejecutar `AT+QCFG="usbnet",2`. Hay
+   una VM `<VM_WINDOWS>` ya preparada con snapshot `<SNAPSHOT_PREVIO>`
+   y un usbfilter para `2c7c:6008`.
+2. **Reflasheo con QFirehose** del firmware Lenovo, forzando modo EDL. Es lo
+   que más garantiza restaurar la composición y también lo que más riesgo
+   tiene; además hay que conseguir el paquete de firmware correcto.
+3. **Soporte de Lenovo / garantía.** El L14 Gen 6 es reciente. El caso a
+   describir: el módulo quedó en composición RmNet sin puerto AT ni DIAG, y el
+   desbloqueo FCC oficial requiere MBIM.
+
+---
+
+## 7. Referencia rápida
+
+```bash
+# Estado del módulo
+lsusb -d 2c7c:6008 -v | grep -E "iInterface|bInterfaceClass"
+journalctl -t em061k-qmi -n 20 --no-pager
+
+# QMI
+qmicli -p -d /dev/cdc-wdm1 --get-service-version-info
+qmicli -p -d /dev/cdc-wdm1 --dms-get-operating-mode
+qmicli -p -d /dev/cdc-wdm1 --uim-get-card-status
+qmicli -p -d /dev/cdc-wdm1 --nas-get-serving-system
+
+# ModemManager
+mmcli -L && mmcli -m 0
+```
+
+El procedimiento QMUX de Techship (raw-ip, `add_mux`, `--wda-set-data-format`,
+`--wds-bind-mux-data-port`, `--wds-start-network`) es correcto y aplicable, pero
+sólo tiene sentido **una vez la radio encienda**: hoy `wwan0` ya está en raw-ip
+y listo, y el módem se queda en `not-registered` porque la radio está apagada.

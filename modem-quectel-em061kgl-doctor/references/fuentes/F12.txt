@@ -1,0 +1,347 @@
+#!/usr/bin/env python3
+"""Consulta ``usbnet`` por MBIM antes de que ningún cliente envíe QMI.
+
+Esta prueba se ejecuta manualmente después de un arranque en frío con
+ModemManager enmascarado. No modifica ningún ajuste del módem y conserva el
+resultado únicamente durante el arranque actual, dentro de ``/run``.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import errno
+import fcntl
+import os
+import select
+import struct
+import subprocess
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+VID_QUECTEL = 0x2C7C
+PID_EM061K = 0x6008
+UUID_QDU = bytes.fromhex("5f0127649d57f5488c54f43ed1e76f83")
+RUTA_RESULTADO = Path("/run/resultado-arranque-mbim-em061k.txt")
+
+
+class TransferenciaControlUsb(ctypes.Structure):
+    _fields_ = [
+        ("tipo_solicitud", ctypes.c_ubyte),
+        ("solicitud", ctypes.c_ubyte),
+        ("valor", ctypes.c_ushort),
+        ("indice", ctypes.c_ushort),
+        ("longitud", ctypes.c_ushort),
+        ("espera_ms", ctypes.c_uint),
+        ("datos", ctypes.c_void_p),
+    ]
+
+
+def ioc(direccion: int, tipo: int, numero: int, tamano: int) -> int:
+    return (direccion << 30) | (tamano << 16) | (tipo << 8) | numero
+
+
+USBDEVFS_CONTROL = ioc(3, ord("U"), 0, ctypes.sizeof(TransferenciaControlUsb))
+USBDEVFS_CLAIMINTERFACE = ioc(2, ord("U"), 15, ctypes.sizeof(ctypes.c_uint))
+USBDEVFS_RELEASEINTERFACE = ioc(2, ord("U"), 16, ctypes.sizeof(ctypes.c_uint))
+
+
+class TransporteUsbControl:
+    """Transporta MBIM mediante las solicitudes CDC de control de MI_02."""
+
+    def __init__(self, ruta: str, interfaz: int):
+        self.ruta = ruta
+        self.interfaz = interfaz
+        self.fd = os.open(ruta, os.O_RDWR | os.O_CLOEXEC)
+        self.reclamada = False
+        argumento = bytearray(struct.pack("I", interfaz))
+        try:
+            fcntl.ioctl(self.fd, USBDEVFS_CLAIMINTERFACE, argumento, True)
+            self.reclamada = True
+        except Exception:
+            self.cerrar()
+            raise
+
+    def _control(
+        self,
+        tipo: int,
+        solicitud: int,
+        datos: bytes | bytearray,
+        espera_ms: int,
+    ) -> bytes | int:
+        if isinstance(datos, bytes):
+            buffer = ctypes.create_string_buffer(datos, len(datos))
+        else:
+            buffer = (ctypes.c_ubyte * len(datos)).from_buffer(datos)
+        transferencia = TransferenciaControlUsb(
+            tipo,
+            solicitud,
+            0,
+            self.interfaz,
+            len(datos),
+            espera_ms,
+            ctypes.addressof(buffer),
+        )
+        resultado = fcntl.ioctl(self.fd, USBDEVFS_CONTROL, transferencia)
+        if tipo & 0x80:
+            return bytes(buffer)[:resultado]
+        return resultado
+
+    def enviar(self, datos: bytes) -> None:
+        escritos = self._control(0x21, 0x00, datos, 3000)
+        if escritos != len(datos):
+            raise RuntimeError(
+                f"Transferencia USB incompleta: {escritos} de {len(datos)} bytes"
+            )
+
+    def recibir(self, espera: float) -> bytes:
+        limite = time.monotonic() + espera
+        ultimo_error: OSError | None = None
+        while time.monotonic() < limite:
+            try:
+                respuesta = self._control(0xA1, 0x01, bytearray(4096), 1000)
+                assert isinstance(respuesta, bytes)
+                if respuesta:
+                    return respuesta
+            except OSError as exc:
+                ultimo_error = exc
+                if exc.errno not in {
+                    errno.EAGAIN,
+                    errno.EBUSY,
+                    errno.ENODATA,
+                    errno.EPIPE,
+                    errno.ETIMEDOUT,
+                }:
+                    raise
+            time.sleep(0.05)
+        detalle = f": {ultimo_error}" if ultimo_error else ""
+        raise TimeoutError(f"Tiempo agotado al leer MBIM por MI_02{detalle}")
+
+    def cerrar(self) -> None:
+        if getattr(self, "fd", -1) < 0:
+            return
+        if getattr(self, "reclamada", False):
+            argumento = bytearray(struct.pack("I", self.interfaz))
+            try:
+                fcntl.ioctl(self.fd, USBDEVFS_RELEASEINTERFACE, argumento, True)
+            except OSError:
+                pass
+        os.close(self.fd)
+        self.fd = -1
+
+
+def encontrar_modem(espera: float = 90) -> Path:
+    limite = time.monotonic() + espera
+    candidato: tuple[Path, int] | None = None
+    estable_desde = 0.0
+    while time.monotonic() < limite:
+        for dispositivo in Path("/sys/bus/usb/devices").glob("*"):
+            try:
+                vid = int((dispositivo / "idVendor").read_text().strip(), 16)
+                pid = int((dispositivo / "idProduct").read_text().strip(), 16)
+                devnum = int((dispositivo / "devnum").read_text().strip())
+            except (FileNotFoundError, ValueError):
+                continue
+            if (vid, pid) != (VID_QUECTEL, PID_EM061K):
+                continue
+            actual = (dispositivo.resolve(), devnum)
+            if actual != candidato:
+                candidato = actual
+                estable_desde = time.monotonic()
+            elif time.monotonic() - estable_desde >= 1:
+                return actual[0]
+        time.sleep(0.05)
+    raise TimeoutError("La EM061K 2c7c:6008 no apareció durante el arranque")
+
+
+def nodo_usb(dispositivo: Path) -> str:
+    bus = int((dispositivo / "busnum").read_text().strip())
+    numero = int((dispositivo / "devnum").read_text().strip())
+    return f"/dev/bus/usb/{bus:03d}/{numero:03d}"
+
+
+def validar_entorno(dispositivo: Path) -> None:
+    if os.geteuid() != 0:
+        raise RuntimeError("La prueba de arranque debe ejecutarse como root")
+    fabricante = Path("/sys/class/dmi/id/sys_vendor").read_text().strip()
+    producto = Path("/sys/class/dmi/id/product_name").read_text().strip()
+    if (fabricante, producto) != ("LENOVO", "21SECTO1WW"):
+        raise RuntimeError(f"Equipo no validado: {fabricante} {producto}")
+    if (
+        subprocess.run(
+            ["systemctl", "is-active", "--quiet", "ModemManager.service"]
+        ).returncode
+        == 0
+    ):
+        raise RuntimeError("ModemManager está activo durante la prueba temprana")
+    if subprocess.run(
+        ["pgrep", "-x", "qmi-proxy"], stdout=subprocess.DEVNULL
+    ).returncode == 0:
+        raise RuntimeError("qmi-proxy está activo durante la prueba temprana")
+
+    nombre = dispositivo.name
+    registro = subprocess.run(
+        ["journalctl", "--boot=0", "--dmesg", "--no-pager", "--output=cat"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    if registro.returncode != 0:
+        raise RuntimeError(
+            "No se pudo comprobar el journal del arranque antes de usar MBIM: "
+            f"{registro.stderr.strip()}"
+        )
+    marca_enumeracion = (
+        f"usb {nombre}: New USB device found, "
+        f"idVendor={VID_QUECTEL:04x}, idProduct={PID_EM061K:04x}"
+    )
+    ultima_enumeracion = registro.stdout.rfind(marca_enumeracion)
+    if ultima_enumeracion < 0:
+        raise RuntimeError(
+            f"No aparece la enumeración de {nombre} en el journal del arranque"
+        )
+    registro_actual = registro.stdout[ultima_enumeracion:]
+    if f"qmi_wwan {nombre}:" in registro_actual:
+        raise RuntimeError(
+            f"{nombre} ya recibió tráfico QMI desde su última enumeración; "
+            "hace falta otro corte de alimentación"
+        )
+
+    interfaz_0 = dispositivo / f"{nombre}:1.0"
+    interfaz_2 = dispositivo / f"{nombre}:1.2"
+    if not interfaz_0.is_dir() or not interfaz_2.is_dir():
+        raise RuntimeError("No existen las interfaces MI_00 y MI_02 esperadas")
+    if (interfaz_0 / "interface").read_text().strip() != "RmNet":
+        raise RuntimeError("MI_00 ya no anuncia la composición RmNet")
+    for interfaz in (interfaz_0, interfaz_2):
+        if (interfaz / "driver").exists():
+            controlador = (interfaz / "driver").resolve().name
+            raise RuntimeError(
+                f"{interfaz.name} ya tiene asociado el controlador {controlador}"
+            )
+
+
+def recibir_mbim(
+    transporte: TransporteUsbControl,
+    transaccion: int,
+    tipo: int,
+    espera: float,
+) -> bytes:
+    limite = time.monotonic() + espera
+    vistos: list[str] = []
+    while time.monotonic() < limite:
+        bruto = transporte.recibir(max(0.1, limite - time.monotonic()))
+        if len(bruto) < 12:
+            vistos.append(bruto.hex())
+            continue
+        tipo_recibido, longitud, txn = struct.unpack_from("<III", bruto)
+        vistos.append(f"tipo=0x{tipo_recibido:08x},longitud={longitud},txn={txn}")
+        if txn == transaccion and tipo_recibido == tipo:
+            if longitud > len(bruto):
+                raise RuntimeError("La respuesta MBIM está truncada")
+            return bruto[:longitud]
+    raise TimeoutError("No llegó la respuesta MBIM esperada: " + repr(vistos))
+
+
+def abrir_mbim(transporte: TransporteUsbControl) -> None:
+    transaccion = 0x4D42494D
+    transporte.enviar(struct.pack("<IIII", 1, 16, transaccion, 4096))
+    respuesta = recibir_mbim(transporte, transaccion, 0x80000001, 30)
+    if len(respuesta) < 16 or struct.unpack_from("<I", respuesta, 12)[0] != 0:
+        raise RuntimeError(f"MBIM_OPEN_DONE no confirmó la apertura: {respuesta.hex()}")
+
+
+def ejecutar_at_qdu(
+    transporte: TransporteUsbControl,
+    orden: str,
+    transaccion: int,
+) -> str:
+    carga = b"\0\0\0\0" + orden.encode("ascii")
+    solicitud = (
+        struct.pack("<IIIII", 3, 48 + len(carga), transaccion, 1, 0)
+        + UUID_QDU
+        + struct.pack("<III", 8, 1, len(carga))
+        + carga
+    )
+    transporte.enviar(solicitud)
+    respuesta = recibir_mbim(transporte, transaccion, 0x80000003, 30)
+    if len(respuesta) < 48:
+        raise RuntimeError("MBIM_COMMAND_DONE está truncado")
+    servicio = respuesta[20:36]
+    cid, estado, cantidad = struct.unpack_from("<III", respuesta, 36)
+    if servicio != UUID_QDU or cid != 8 or estado != 0:
+        raise RuntimeError(
+            f"Respuesta QDU inesperada: CID={cid}, estado={estado}, "
+            f"UUID={servicio.hex()}"
+        )
+    if 48 + cantidad > len(respuesta):
+        raise RuntimeError("La respuesta AT declarada está truncada")
+    return (
+        respuesta[48 : 48 + cantidad]
+        .replace(b"\0", b"")
+        .decode("utf-8", "replace")
+    )
+
+
+def cerrar_mbim(transporte: TransporteUsbControl) -> None:
+    transaccion = 0x434C4F53
+    transporte.enviar(struct.pack("<III", 2, 12, transaccion))
+    recibir_mbim(transporte, transaccion, 0x80000002, 10)
+
+
+def extraer_modo(respuesta: str) -> int:
+    for linea in respuesta.replace("\r", "\n").splitlines():
+        if '"usbnet"' not in linea or "," not in linea:
+            continue
+        try:
+            return int(linea.rsplit(",", 1)[1].strip())
+        except (IndexError, ValueError):
+            continue
+    raise RuntimeError(f"No se pudo extraer usbnet de {respuesta!r}")
+
+
+def guardar_resultado(texto: str) -> None:
+    RUTA_RESULTADO.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    RUTA_RESULTADO.write_text(texto, encoding="utf-8")
+    os.chmod(RUTA_RESULTADO, 0o644)
+
+
+def main() -> int:
+    transporte: TransporteUsbControl | None = None
+    try:
+        dispositivo = encontrar_modem()
+        validar_entorno(dispositivo)
+        ruta_usb = nodo_usb(dispositivo)
+        transporte = TransporteUsbControl(ruta_usb, 2)
+        abrir_mbim(transporte)
+        respuesta = ejecutar_at_qdu(
+            transporte,
+            'AT+QCFG="usbnet"',
+            0x51554552,
+        )
+        modo = extraer_modo(respuesta)
+        if modo != 0:
+            raise RuntimeError(f"Se esperaba usbnet=0 y se obtuvo usbnet={modo}")
+        cerrar_mbim(transporte)
+        ahora = datetime.now(timezone.utc).isoformat()
+        guardar_resultado(
+            f"estado=correcto\nfecha_utc={ahora}\nusb={ruta_usb}\nusbnet={modo}\n"
+        )
+        print(f"MBIM/QDU confirmado antes de QMI: usbnet={modo}", flush=True)
+        return 0
+    except Exception as exc:
+        ahora = datetime.now(timezone.utc).isoformat()
+        guardar_resultado(
+            f"estado=error\nfecha_utc={ahora}\n"
+            f"tipo={type(exc).__name__}\nmensaje={exc}\n"
+        )
+        print(f"ERROR: {exc}", flush=True)
+        return 1
+    finally:
+        if transporte is not None:
+            transporte.cerrar()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

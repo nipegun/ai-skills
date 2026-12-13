@@ -1,0 +1,158 @@
+#!/bin/sh
+
+
+echo "Switching to composition Quectel" > /dev/kmsg
+
+if [ "$1" = "y" ]; then
+    num="1"
+else
+    num="0"
+fi
+
+if [ "$#" -ge 2 ]; then
+    delay=$2
+else
+    delay="0"
+fi
+
+if [ "$#" -ge 3 ]; then
+    from_adb=$3
+else
+    from_adb="n"
+fi
+
+if [ "$#" -ge 4 ]; then
+    param_function=$4
+else
+    param_function=""
+fi
+
+run_configfs() {
+    usb_vid=0x2C7C
+    usb_pid=0x030b
+    manu_string="Quectel"
+    prod_string="4G Module"
+    func_str="ffs.diag,qdss.qdss,gser.0,cser.dun.0,gsi.mbim,gsi.gps,gsi.dpl"
+    
+    echo start > /data/usb_bind_in_progress
+    if [ $from_adb = "n" ]
+    then
+        pkill adbd
+        /etc/launch_adbd start
+        sleep 1
+    fi
+    cd /sys/kernel/config/usb_gadget/g1
+    rm os_desc/c* 2> /dev/null
+    rm configs/c*/f* 2> /dev/null
+    rm -rf configs/c.2 configs/c.3 2> /dev/null
+    
+    ql_usbcfg -d -l
+    
+    if [ -f /data/usb/quec_usb_vid ]
+    then
+        usb_vid=`cat /data/usb/quec_usb_vid`
+    fi
+    if [ -f /data/usb/quec_usb_pid ]
+    then
+        usb_pid=`cat /data/usb/quec_usb_pid`
+    fi
+    echo $usb_vid > idVendor
+    echo $usb_pid > idProduct
+    echo 0xA0 > configs/c.1/bmAttributes
+    
+    echo "DIAG_SER_RMNET" > configs/c.1/strings/0x409/configuration
+    
+    if [ -f /data/usb/quec_manufeature ]
+    then
+        manu_string=`cat /data/usb/quec_manufeature`
+    fi
+    echo $manu_string > strings/0x409/manufacturer
+    
+    if [ -f /data/usb/quec_product ]
+    then
+        prod_string=`cat /data/usb/quec_product`
+    fi
+    echo $prod_string > strings/0x409/product
+    
+    if [ -z "$param_function" ]; then
+        if [ -f /data/usb/quec_usb_func ]; then
+            func_str=`cat /data/usb/quec_usb_func`
+        fi
+    else
+        func_str=$param_function
+    fi
+    
+    # MBIM, ECM, RMNET, RNDIS / 0
+    # GNSS(qmi) / 2
+    # DM / 3
+    # NMEA / 4
+    # AT / 5
+    # QDSS  / 6
+    # DPL / 7
+    # MODEM / 8
+
+    funcs=$(echo $func_str |tr "," "\n")
+    other_func_index=9
+    
+    for func in $funcs
+    do
+        case $func in
+            gsi.mbim)
+                func_index=0
+            ;;
+            gsi.ecm)
+                func_index=0
+            ;;
+            gsi.rndis)
+                func_index=0
+            ;;
+            gsi.rmnet)
+                func_index=0
+            ;;
+            gsi.gps)
+                func_index=2
+            ;;
+            ffs.diag)
+                func_index=3
+            ;;
+            gser.0)
+                func_index=4
+            ;;
+            cser.dun.0)
+                func_index=5
+            ;;
+            qdss.qdss)
+                func_index=6
+            ;;
+            gsi.dpl)
+                func_index=7
+            ;;
+            cser.dun.2)
+                func_index=5
+            ;;
+            *)
+                func_index=$other_func_index
+                other_func_index=$((other_func_index+1))
+            ;;
+        esac
+        
+        # Special case for ACER
+        # GPS is not required So replace GPS with MODEM to fill the gap
+        if [ $((usb_pid)) -eq $((0x012E)) ]; then
+            if [ $func == "gsi.gps" ]; then
+                func="cser.dun.2"
+            fi
+        fi
+        
+        ln -s functions/$func configs/c.1/f${func_index}
+    done
+    
+    rm -f /data/usb_bind_in_progress
+    echo "binding UDC with Gadget..." $1
+    echo $1 > UDC
+    cd /
+}
+
+udcname=`ls -1 /sys/class/udc | head -n 1`
+run_configfs $udcname  &
+

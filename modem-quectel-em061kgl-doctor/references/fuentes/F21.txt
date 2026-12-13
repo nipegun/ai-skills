@@ -1,0 +1,548 @@
+# Investigación en Windows (VM VirtualBox) — Quectel EM061K-GL
+
+**Fecha:** 12 de diciembre de 2026
+**Objetivo:** determinar si el módem puede recuperarse (radio y SMS, y en
+última instancia reflasheo) desde una máquina virtual Windows, aprovechando
+los drivers y servicios OEM de Lenovo/Quectel.
+**Resultado:** se localizó una herramienta oficial de flasheo completa y el
+firmware 01.017, se descubrió su formato de invocación y se ejecutó. Falla en
+el cambio de modo USB (`ChangeUsbMode`). El módem quedó **intacto**.
+
+> Nota de privacidad: este documento omite deliberadamente seriales del
+> equipo, UUID, IMEI, ICCID, IMSI y credenciales.
+
+---
+
+## Resumen ejecutivo
+
+**Qué se probó:** se pasó el módulo a una VM Windows 11 (VirtualBox) con
+SMBIOS Lenovo, se instalaron los drivers y servicios OEM de Quectel/Lenovo y
+se intentó recuperar el módem por todas las vías disponibles: drivers, MBN,
+servicios DPR/MAService/QService, herramientas de flasheo y SMBIOS.
+
+**Qué se encontró:**
+
+- Windows ve el módem como `2c7c:6008` con las mismas dos interfaces que
+  Linux (MI_00 y MI_02); **no hay puerto COM/AT**.
+- El driver de puertos espera MI_03/04/05, que el módem no publica: la
+  composición USB está truncada.
+- El servicio DPR es para **SAR** (no FCC) y no tiene perfil para el L14
+  Gen 6 (tipo `21SE`).
+- El MAService autentica la plataforma (`VerifyPlatform pass`) pero sale por
+  `isFccMode = false`.
+- El QService descomprime el firmware 01.017 pero queda en bucle en
+  `GetSimHomeProviderId`.
+- Se localizó la herramienta oficial `FWUpgradeToolEM061KGL.exe` con el
+  firmware completo y el programador Sahara.
+- Se descubrió su formato de invocación (`-f "ruta"`) y se ejecutó.
+- Falla en `CMbnWinRtHelper::ChangeUsbMode` con `exception other`: el módem
+  no expone el servicio Quectel `6427015F-…`, así que no hay canal para
+  enviar el comando de cambio de modo.
+
+**Conclusión:** Windows tiene todo lo necesario para flashear (herramienta,
+firmware, Sahara y XML con el borrado de NVM), pero **el módem no acepta el
+comando que lo saca de `low-power`**. El bloqueo es el mismo que en Linux.
+
+**Qué queda:** solo **EDL por hardware**. No hay vía por software conocida.
+
+**Documentos relacionados:** `adaptadorusd.md`,
+`procedimiento-flasheo-EM061KGL.md`, `informe-auditoria-firmware-EM061KGL_01.017.md`.
+
+---
+
+## 1. Entorno
+
+| Elemento | Valor |
+|---|---|
+| Hipervisor | VirtualBox 7.2.22 + Extension Pack |
+| VM | «Windows 11 Pro», firmware **EFI**, Secure Boot activo |
+| Invitado | Windows 11 build 10.0.26300 |
+| Acceso | OpenSSH en la VM, sesión **elevada** (nivel alto) |
+| USB | xHCI; filtro por `VID_2C7C&PID_6008` (incluye serial del módem) |
+| Módem | enumerado y capturado por la VM |
+
+El host es un ThinkPad L14 Gen 6 AMD (tipo `21SE`), Debian 13, kernel
+`<KERNEL_PERSONALIZADO_7.3>`.
+
+---
+
+## 2. Estado inicial del módem en Windows
+
+Dispositivos presentes:
+
+| Dispositivo | Interfaz | Clase |
+|---|---|---|
+| `Quectel USB Composition device` | dispositivo | USB |
+| `Quectel Wireless Ethernet Adapter` | MI_00 | Net (RmNet) |
+| `Quectel QMUX Interconnect with Services` | MI_02 | System |
+| `Quectel(R) Location` | — | Sensor (GPS) |
+
+**No hay ningún puerto COM ni AT.** El stack MBN lo reconoce:
+
+- Estado MBN: «Listo para activarse y registrarse»
+- Señal: **0 %**, RSSI −113 dBm
+- Firmware visible: `EM061KGLAAR01A02M2G_01.015`
+- Existe un perfil MBN autoprovisionado, pero con **`Id. de suscriptor`
+  vacío** y proveedor vacío.
+
+---
+
+## 3. Drivers OEM instalados (DriverStore)
+
+| INF | Nombre | Clase |
+|---|---|---|
+| `oem10` | `qcgnss.inf` | Sensor |
+| `oem11` | `qusbccgp.inf` | USB |
+| `oem12` | `qcser.inf` | **Ports** |
+| `oem13` | `qcmdm.inf` | Modem |
+| `oem14` | `qdbusb.inf` | USBDevice |
+| `oem15` | `qcwifinotifiersrvc.inf` | SoftwareComponent |
+| `oem16` | `quectelfwupdatedriverem061kgl.inf` | **Firmware** |
+| `oem20` | `qcser.inf` (variante) | **Ports** |
+
+### 3.1 Prueba de que la composición USB está truncada
+
+El driver de puertos (`qcser.inf`) declara qué interfaces espera del módem:
+
+```
+Quectel_DM_Port   = USB\VID_2C7C&PID_6008&MI_03
+Quectel_NMEA_Port = USB\VID_2C7C&PID_6008&MI_04
+Quectel_AT_Port   = USB\VID_2C7C&PID_6008&MI_05
+```
+
+El módem **solo publica MI_00 y MI_02**. Faltan MI_01, MI_03, MI_04 y MI_05.
+Por eso no aparecen DIAG, NMEA ni AT, y por eso no hay puertos COM.
+
+Esto confirma, desde el lado de Windows, que la composición USB quedó
+incompleta tras la interrupción del proceso original.
+
+---
+
+## 4. SMBIOS Lenovo en la VM (EFI)
+
+Se aplicaron `extradata` bajo `VBoxInternal/Devices/efi/0/Config/`. En una VM
+EFI, las claves bajo `pcbios` **rompen el arranque** (`BootDevice0`).
+
+| Clave | Valor aplicado |
+|---|---|
+| `DmiSystemVendor` | `LENOVO` |
+| `DmiSystemProduct` | `21SECTO1WW` |
+| `DmiSystemVersion` | `ThinkPad L14 Gen 6` |
+| `DmiSystemFamily` | `ThinkPad L14 Gen 6` |
+| `DmiSystemSKU` | `LENOVO_MT_21SE_BU_Think_FM_ThinkPad L14 Gen 6` |
+| `DmiSystemSerial` | `<SERIAL>` |
+| `DmiSystemUuid` | `<UUID>` |
+| `DmiBoardVendor` / `Product` | `LENOVO` / `21SECTO1WW` |
+| `DmiBoardVersion` / `Serial` | `Not Defined` / `<SERIAL>` |
+| `DmiChassisVendor` / `Version` / `Serial` | `LENOVO` / `None` / `<SERIAL>` |
+| `DmiBIOSVendor` / `Version` / `ReleaseDate` | `LENOVO` / `R2VET31W (1.31 )` / `07/16/2026` |
+| `DmiProcManufacturer` | `AuthenticAMD` |
+| `DmiProcVersion` | `AMD Ryzen AI 7 PRO 350 w/ Radeon 860M` |
+| `DmiExposeProcInf` | `1` |
+| `DmiUseHostInfo` | `1` |
+
+**Lecciones aprendidas:**
+
+- `DmiSystemSku` (con `Sku`) **no existe** y aborta el arranque. La clave
+  correcta es `DmiSystemSKU`.
+- Las claves `pcbios` no aplican a EFI; deben ir bajo `efi`.
+- `DmiProcManufacturer` por sí sola no basta: hace falta `DmiExposeProcInf=1`
+  para que VirtualBox genere el SMBIOS Type 4.
+- El CPUID ya se hereda del host con `cpu-profile="host"` (equivalente al
+  `-cpu host` de Proxmox). Es una capa distinta del SMBIOS.
+
+Resultado: Windows ve `LENOVO 21SECTO1WW ThinkPad L14 Gen 6`, SKU completo,
+BIOS y placa Lenovo, y CPU `AuthenticAMD Ryzen AI 7 PRO 350`.
+
+---
+
+## 5. Servicio DPR (`QUECTELDPRSVCEM061KGL`)
+
+**Qué es:** reducción dinámica de potencia (SAR), **no** desbloqueo de radio.
+
+- Log: `C:\ProgramData\Quectel Wireless Inc\DPRService\EM061KGL\`
+- Construye comandos **AT over MBIM**:
+  - `at+qcfg="sarcfg",...`
+  - `AT+QCFG="SAR_DSI",...`
+  - `at+qsar=...,1`
+  - `AT+QNVR=7297,0`
+- Tras configurar, reinicia el módulo.
+
+**Hallazgos:**
+
+- Con SMBIOS Lenovo, el servicio lee `project_name = ThinkPad L14 Gen 6` y
+  `cpu type 21SE` correctamente.
+- Busca el perfil `EM061KGL__ThinkPad L14 Gen 6__21SE.bin` en
+  `xml_config.zip` (39 perfiles) y **no existe**:
+  `find 0 file by project name`.
+- Antes de eso, sin SMBIOS Lenovo, directamente decía
+  `Quectel MBIM Devcie not Exist, retry`.
+
+**Conclusión:** Lenovo/Quectel no publicaron el perfil DPR para el L14 Gen 6.
+Y aunque existiera, el DPR configura SAR, no el desbloqueo FCC.
+
+---
+
+## 6. Servicio Modem Auth (`QuectelModemAuthSvsEM061KGL`)
+
+- Log: `C:\ProgramData\Quectel Wireless Inc\MAService\EM061KGL\`
+- Autentica la plataforma leyendo SMBIOS.
+
+**Con SMBIOS VirtualBox:** `project_name = 1.2` → no autentica.
+
+**Con SMBIOS Lenovo:**
+
+```
+project_name_ = ThinkPad L14 Gen 6
+VerifyPlatform return = true
+Valid Modem in this platform.
+VerifyPlatform pass
+...
+isFccMode = false , exit
+```
+
+La autenticación **pasa**. El servicio sale porque el módem no se declara en
+modo FCC. No llega a crear las tareas de actualización.
+
+Tareas que declara: `CHANGE_USB_MODE`, `CHECK_STATUS`, `QUICK_BOOT`,
+`UNZIP_FIRMWARE`, `UPGRADE`, `UPGRADE_FROM_EDL`, `UPGRADE_FROM_NORMAL`.
+Es un servicio sin interfaz de línea de comandos.
+
+---
+
+## 7. Driver de firmware y herramientas
+
+Ruta:
+
+```
+C:\Windows\System32\DriverStore\FileRepository\quectelfwupdatedriverem061kgl.inf_amd64_15eb1b430bd8bc27\
+```
+
+| Archivo | Bytes | Función |
+|---|---:|---|
+| `firmware.zip` | 82.997.605 | firmware completo |
+| `firmware_md5.txt` | 34 | MD5 del ZIP |
+| `ImageInfo.xml` | 1.300 | manifiesto de imagen |
+| `FWUpgradeToolEM061KGL.exe` | 724.664 | **herramienta de flasheo** |
+| `QServiceEM061KGL.exe` | 857.736 | servicio orquestador |
+| `WUProgressCtlEM061KGL.exe` | 3.060.896 | progreso (Windows Update) |
+| `Version.exe` | 132.232 | utilidad de versión |
+
+### 7.1 Contenido del firmware
+
+`ImageInfo.xml` declara:
+
+- Imagen: `EM061KGLAAR01A02M2G_27`
+- Firmware destino: **`EM061KGLAAR01A02M2G_01.017.01.017`**
+- Whitelist: incluye **`01.015.01.015`** (la versión actual del módem)
+
+`firmware.zip` contiene `EM061KGLAAR01A02M2G_27.zip`, que al extraerse deja:
+
+```
+contents.xml          (SDX12, NAND)
+update\firehose\      prog_nand_firehose_9x55.mbn + rawprogram_nand_p2K_b128K_update.xml
+update\modem_only\    variante sólo módem
+update\wu\            variante Windows Update (prog_s.bin / prog_e.bin)
+update\*.mbn, *.ubi   sbl1, tz, devcfg, appsboot, boot, NON-HLOS, recoveryfs, ql-mbn, sysfs, usrdata, rpm
+```
+
+El XML de `firehose` contiene el **mismo borrado propietario Quectel** que el
+CAB de Linux:
+
+```xml
+<erase a_rawdata_start_sector="13952" b_rawdata_num_sector="512"
+       c_project_name="EM061KGL" d_project_type="STD" vendor="quectel"/>
+```
+
+Es decir, este paquete **sí** borraría la región de configuración persistente
+y reprogramaría todo el firmware.
+
+---
+
+## 8. Servicio QService (`QServiceEM061KGL`)
+
+No estaba instalado. Se creó manualmente:
+
+```
+sc create QServiceEM061KGL binPath= "...\QServiceEM061KGL.exe" start= demand
+sc start QServiceEM061KGL
+```
+
+Log: `C:\ProgramData\Quectel Wireless Inc\Service\EM061KGL\`.
+
+**Qué hizo:**
+
+1. Descomprimió `firmware.zip` en `...\firmware\`.
+2. Creó las tareas: `CTaskZipMd5Check`, `CTaskUnzipFirmware`,
+   `CTaskCheckStatus`, `CTaskDealTestProfile`, `CTaskUpgradeFromNormal`.
+3. Ejecutó `CTaskUpgradeFromNormal` y entró en un bucle de reintentos.
+
+**Por qué falla:**
+
+```
+GetSimHomeProviderId return false ,iRetryTimes (150), Need Retry , return
+```
+
+MBN no puede leer el operador de la SIM (`Id. de suscriptor` vacío) porque el
+módem está en `low-power`. Sin ese dato, el servicio no selecciona el carrier
+y no llega a lanzar la herramienta.
+
+Se detuvo el servicio para no dejarlo 25 minutos reintentando.
+
+---
+
+## 9. Herramienta `FWUpgradeToolEM061KGL.exe`
+
+### 9.1 Cómo se invoca (hallazgo por ingeniería inversa)
+
+El binario es una aplicación de consola (`Windows CUI`) que requiere
+administrador. Analizado con `pefile` + `capstone`:
+
+- La cadena `f:p:z:v:m:h:r` es la especificación de opciones.
+- **`-f` es el argumento de `firmware_dir`** (internamente `firehose_dir`).
+- Sin argumento: `firmware_dir is NULL` y termina sin hacer nada.
+
+Formato confirmado:
+
+```bat
+FWUpgradeToolEM061KGL.exe -f "C:\Temp\fw2\update\firehose"
+```
+
+Prueba con ruta inexistente:
+
+```
+access firehose_dir(C:\NoExiste) fail ,error code 2
+```
+
+### 9.2 Qué hace al ejecutarse correctamente
+
+```
+CDeviceHelper::GetModuleType
+  Error: didn't find "Quectel PCI Express" from device manager!
+  [1] SPDRP_HARDWAREID USB\VID_2C7C&PID_6008&REV_0504&MI_02
+  SPDRP_DEVICEDESC Quectel QMUX Interconnect
+bQuectelPcieRootExist = false ; bQuectelUsbExist = true
+firmware_dir = C:\Temp\fw2\update\firehose
+find firehose
+CFirehoseUsb::FindUpgradePort
+  Failed to SetupDiEnumDeviceInfo MemberIndex:1, err code:259
+  port list size:0
+CMbnWinRtHelper::IsMbimExist
+  MBIM Exist
+CDeviceHelper::IsQuectelSpecialUsbSerialPortExist
+  AT  not exist
+CMbnWinRtHelper::ChangeUsbMode
+  exception other
+```
+
+### 9.3 Dónde falla y por qué
+
+Falla en **`CMbnWinRtHelper::ChangeUsbMode`**, la función que debe enviar por
+MBN el comando para reconfigurar el USB y hacer aparecer el DM port. Lanza
+`exception other` y no se alcanza el cambio a `9008`.
+
+La herramienta contiene toda la cadena de flasheo:
+
+```
+CommonUtil::ChangeUsbMode
+CFirehoseUsb::FindUpgradePort
+CFirehoseUsb::DoUpgrade
+QSaharaProtocol::SaharaStart
+QSaharaProtocol::start_image_transfer
+QFirehoseProtocol::DoUpgrade
+```
+
+Y los mensajes que confirman la intención:
+
+```
+dm port not exist, so we change the usb config to show dm port
+change dm port success
+Switch 9008 download success
+change to edl failed
+Device failed to reach FP mode within 30 sec!
+```
+
+Pero no puede dar el primer paso porque el módem no acepta comandos en
+`low-power`.
+
+---
+
+### 9.4 Desensamblado de `ChangeUsbMode`
+
+Análisis con `capstone` (12/12/2026). Flujo de la función:
+
+1. Comprueba si hay MBIM (`no mbim ,return`).
+2. `IMobileBroadbandModem::GetDeviceService(GUID, &service)` con el GUID
+   **`{6427015F-579D-48F5-8C54-F43ED1E76F83}`** (servicio Quectel).
+3. `OpenCommandSession()`.
+4. Envía un comando binario con `SendSetCommand`.
+5. Registra `Send change usb mode CMD success`.
+
+Modos y comandos que construye:
+
+| Modo | Comando (bytes) |
+|---|---|
+| `QUECTEL_USB_MODE_ALL_PORT` | sin comando propio |
+| `QUECTEL_USB_MODE_MBIM_ONLY` | `20 20` |
+| `QUECTEL_USB_MODE_REBOOT` | 12 bytes, con `11` |
+| `QUECTEL_USE_MODE_GPS_AND_MBIM` | `11 11` |
+| `QUECTEL_USE_MODE_GPS_AND_MBIM_AND_RESET` | 12 bytes, con `12` |
+| `QUECTEL_USE_MODE_QDLOADER` | **4 bytes: `11 00 00 00`** |
+
+El modo se selecciona con la opción **`-m`** de la herramienta (los valores
+1–6 del `switch` interno).
+
+**Dónde falla exactamente:** en `GetDeviceService`. El HRESULT se propaga
+como excepción C++ (`winrt::throw_hresult`, rutina en `0x4000`) y el `catch`
+la registra como `exception other`. Es decir, el módem **no expone el
+servicio Quectel** en su estado actual, así que la herramienta no llega a
+enviar ningún comando: ni el `-m 6` de QDLOADER.
+
+Con `-m 6` la herramienta entra en un bucle de reintento cada ~1,5 s, siempre
+en el mismo punto.
+
+Esto cierra la vía por software: **no es que el comando sea incorrecto, es
+que no hay canal para entregarlo.** Sin el servicio Quectel no hay cambio de
+modo USB, y sin cambio de modo no hay DM port ni `9008`.
+
+## 10. Resultado del intento
+
+- La herramienta se ejecutó con `-f` y la ruta correcta.
+- Detectó el módem, el firmware y MBIM.
+- Falló en `ChangeUsbMode`.
+- **El módem no sufrió escritura alguna**: sigue en `01.015`, con los tres
+  dispositivos OK y `low-power`.
+
+---
+
+## 11. Qué se descartó en esta fase
+
+| Hipótesis | Resultado |
+|---|---|
+| Que Windows expusiera un puerto AT | ❌ el módem no publica MI_03/04/05 |
+| Que el DPR service desbloqueara la radio | ❌ es SAR, y no hay perfil `21SE` |
+| Que el MAService actualizara el firmware | ❌ sale por `isFccMode = false` |
+| Que la autenticación SMBIOS fuera el bloqueo | ❌ `VerifyPlatform pass` |
+| Que el CPUID del host fuera el bloqueo | ❌ se hereda con `cpu-profile=host` |
+| Que el QService actualizara solo | ❌ bucle en `GetSimHomeProviderId` |
+| Que faltara la herramienta de flasheo | ❌ existe y funciona hasta `ChangeUsbMode` |
+| Que faltara el firmware | ❌ está completo, 01.017, whitelist 01.015 |
+
+---
+
+## 12. Conclusión
+
+Windows **sí** tiene todo lo necesario para flashear: herramienta oficial,
+firmware completo, programador Sahara y XML de Firehose con el borrado
+propietario de la NVM.
+
+El único bloqueo es el mismo que en Linux, con otro nombre:
+**el módem no acepta el comando que lo saca de `low-power`**. Sin ese paso no
+hay DM port, no hay `9008`, no hay Sahara y no hay Firehose.
+
+No es un problema de drivers, de SMBIOS, de CPU, de autenticación ni de
+paquete de firmware. Es el estado persistente del módulo.
+
+---
+
+## 15. Manual de hardware oficial (consulta 12/12/2026)
+
+Se localizó y descargó el manual oficial:
+
+- **`Quectel_EM061K-GL_Hardware_Design_V1.0.pdf`**
+- URL: `https://www.quectel.com/content/uploads/2026/04/Quectel_EM061K-GL_Hardware_Design_V1.0.pdf`
+- 73 páginas, 2,1 MB
+- La URL se obtuvo de la API de medios de WordPress de Quectel
+  (`/wp-json/wp/v2/media?search=EM061K`); la página del producto la esconde
+  detrás de un formulario con login.
+
+### Pines relevantes
+
+| Pin | Nombre | Función |
+|---:|---|---|
+| 1 | `CONFIG_3` | conectado a GND interno (tipo de módulo) |
+| 6 | `FULL_CARD_POWER_OFF#` | enciende/apaga el módulo |
+| 7 | `USB_DP` | USB 2.0; **test point obligatorio** |
+| 8 | `W_DISABLE1#` | modo avión |
+| 9 | `USB_DM` | USB 2.0; **test point obligatorio** |
+| 21 | `CONFIG_0` | no conectado internamente |
+| 67 | `RESET#` | reset del módulo |
+| 69 | `CONFIG_1` | conectado a GND interno |
+| 75 | `CONFIG_2` | no conectado internamente |
+
+### Búsqueda de pines de boot
+
+En las 73 páginas **no aparece ninguna mención** a:
+
+`USB_BOOT` · `FORCE_BOOT` · `EDL` · `9008` · `Sahara` · `Firehose` · `QDL`
+
+Los únicos pines de control son `W_DISABLE1#/2#`, `RESET#` y
+`FULL_CARD_POWER_OFF#`. **Ninguno fuerza el modo EDL.**
+
+El manual solo indica:
+
+> «USB 2.0 should be reserved for firmware upgrade. Supports MBIM/QMI/AT.»
+
+y, sobre el USB:
+
+> «Test points must be reserved» (en `USB_DP`/`USB_DM`).
+
+Es decir, los test points son para **acceso USB**, no para forzar el arranque.
+
+### Conclusión
+
+**No existe una vía de EDL por hardware documentada para el EM061K-GL.**
+Puentear pines del conector M.2 sería a ciegas, con riesgo real de daño
+permanente. Las alternativas quedan en el adaptador M.2→USB (prueba de bajo
+riesgo, no fuerza EDL) o en un programador de NAND (muy invasivo).
+
+## 13. Próximos pasos posibles
+
+1. **Desensamblar `CMbnWinRtHelper::ChangeUsbMode`** para reconstruir el
+   comando exacto y probarlo a mano por MBN desde PowerShell. Incierto: si el
+   firmware rechaza el comando (error 47), no hay salida por software.
+2. **Conseguir EDL por hardware** (`05c6:9008` o `2C7C:9008`, ambos PID están
+   contemplados por las herramientas). Con EDL, tanto `qdl` como
+   `FWUpgradeTool` pueden escribir.
+3. **Probar el módulo en otro equipo** para aislar si el bloqueo es del módulo
+   o del ThinkPad.
+
+---
+
+## 14. Anexo: rutas y comandos útiles
+
+```text
+DriverStore del módem:
+  C:\Windows\System32\DriverStore\FileRepository\minidprserviceem061kgl.inf_amd64_a4bdbd8348cfabbe\
+  C:\Windows\System32\DriverStore\FileRepository\modemauthserviceem061kgl.inf_amd64_7db1a7efe7c4895a\
+  C:\Windows\System32\DriverStore\FileRepository\quectelfwupdatedriverem061kgl.inf_amd64_15eb1b430bd8bc27\
+
+Logs:
+  C:\ProgramData\Quectel Wireless Inc\DPRService\EM061KGL\
+  C:\ProgramData\Quectel Wireless Inc\MAService\EM061KGL\
+  C:\ProgramData\Quectel Wireless Inc\Service\EM061KGL\
+  C:\ProgramData\Quectel Wireless Inc\Application\FwUpgradeTool\EM061KGL\
+
+Firmware extraído:
+  C:\Temp\fw2\update\firehose\
+```
+
+```powershell
+# Estado del módem
+Get-PnpDevice -PresentOnly | Where-Object { $_.InstanceId -match '2C7C' }
+netsh mbn show interfaces
+
+# Servicios
+Get-Service | Where-Object { $_.Name -match 'Quectel|QService' }
+
+# Invocación de la herramienta
+& 'C:\Windows\System32\DriverStore\FileRepository\quectelfwupdatedriverem061kgl.inf_amd64_15eb1b430bd8bc27\FWUpgradeToolEM061KGL.exe' `
+  -f 'C:\Temp\fw2\update\firehose'
+
+# Servicio QService (creado manualmente, start=demand)
+sc query QServiceEM061KGL
+```
+
+**Estado dejado en la VM:** SMBIOS Lenovo aplicado y verificado, servicio
+`QServiceEM061KGL` instalado pero **parado**, firmware extraído en
+`C:\Temp\fw2`, módem capturado e intacto.

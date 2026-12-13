@@ -1,0 +1,213 @@
+# Diagnóstico del Quectel EM061K-GL
+
+Fecha de la inspección: 17 de noviembre de 2026. Referencia temporal recogida:
+<HORA_SESION>. Procedimiento: skill `modem-quectel-em061kgl-doctor`, inventario
+pasivo y consultas de estado del sistema. No se enviaron órdenes al módem.
+
+## Resultado
+
+El EM061K-GL enumera por USB y publica una composición RmNet. Sus interfaces
+carecen de controlador asociado. No hay nodo de control WDM ni interfaz de
+red de esta unidad, y ModemManager no detecta módems.
+
+El kernel dispone de `qmi_wwan`, pero no está cargado y su tabla de alias no
+incluye `2c7c:6008`. Ningún alias instalado coincide con los modalias de las
+dos interfaces actuales. Esto explica la falta de asociación automática en
+esta composición; no demuestra una avería física ni el estado de la radio.
+
+## Equipo y software observados
+
+| Elemento | Valor |
+|---|---|
+| Equipo | Lenovo ThinkPad L14 Gen 6, `21SECTO1WW` |
+| BIOS | `R2VET31W (1.31 )`, fecha SMBIOS `07/16/2026` |
+| Sistema | Debian GNU/Linux 13, `DEBIAN_VERSION_FULL=13.7` |
+| Kernel | `<KERNEL_PERSONALIZADO_7.3>` |
+| Identidad USB | Quectel `EM061K-GL`, `2c7c:6008` |
+| Ruta USB | `3-4`; nodo `/dev/bus/usb/003/004` |
+| Firmware del módem | No consultado; no se atribuye la versión histórica |
+| Alimentación USB | `power/control=on`, `runtime_status=active`, `authorized=1` |
+
+## Capas comprobadas
+
+| Capa | Observación actual |
+|---|---|
+| USB | Una unidad `2c7c:6008`, enumerada a 480 Mbit/s |
+| MI_00 | `3-4:1.0`, etiqueta RmNet, clase/subclase/protocolo `ff/ff/ff`, bulk OUT `0x0f`, bulk IN `0x8e`, interrupción IN `0x81` |
+| MI_02 | `3-4:1.2`, etiqueta GPS, `ff/ff/ff`, sólo interrupción IN `0x82`; no acredita un puerto serie AT o NMEA |
+| Controladores | Ninguno asociado a ambas interfaces; `qmi_wwan`, `cdc_mbim` y `cdc_wdm` no cargados |
+| Soporte instalado | `CONFIG_USB_NET_QMI_WWAN=m`, `CONFIG_USB_NET_CDC_MBIM=m`, `CONFIG_USB_WDM=m`, `CONFIG_USB_USBNET=m`; los módulos están presentes |
+| Nodos del módem | Sin `cdc-wdm*` ni interfaz de red vinculados a esta unidad |
+| ModemManager | Activo desde las <HORA_SESION>; `mmcli -L`: `No modems were found` |
+| NetworkManager | Activo; `WWAN-HW=missing`, `WWAN=enabled` |
+| rfkill | Sólo publica Bluetooth y WLAN, ambos sin bloqueo; no informa del estado WWAN |
+| QMI, radio, SIM y registro | No consultados: falta un canal de control accesible |
+| MBIM | No se publican descriptores de control/datos MBIM; no se intentó abrir MBIM sobre RmNet |
+| Datos móviles | Sin interfaz de red de esta unidad; no se realizó prueba de tráfico |
+
+Modalias observados, sin coincidencias en `modules.alias`:
+
+```text
+usb:v2C7Cp6008d0504dc00dsc00dp00icFFiscFFipFFin00
+usb:v2C7Cp6008d0504dc00dsc00dp00icFFiscFFipFFin02
+```
+
+Los alias `option` para `2c7c:6008` presentes en el kernel requieren otras
+subclases/protocolos y no coinciden con estas interfaces. No se forzó ese
+controlador. La entrada de referencia `2c7c:0121` de `qmi_wwan` existe, pero
+no se verificó su tratamiento DTR en el código de este kernel.
+
+No se encontraron las siete rutas de automatización `em061k-qmi` y
+`lenovo-em061k-qmi-rescue` enumeradas en la referencia de la skill. Tampoco
+se encontraron directivas sobre QMI/MBIM/este VID:PID en los archivos `.conf`
+legibles de `/etc/modprobe.d`, `/usr/lib/modprobe.d` y `/lib/modprobe.d`.
+
+## Límites y siguiente paso
+
+El usuario actual no puede leer el journal del sistema; `sudo -n journalctl`
+requiere contraseña. No se obtuvieron logs de kernel o ModemManager y no se
+interpreta la ausencia de entradas accesibles como ausencia de errores.
+
+Si se aborda la reparación, el siguiente paso de la skill es recuperar
+temporalmente el transporte QMI con el procedimiento DTR, acceso root y
+coordinación de los consumidores. Después hay que consultar modelo y modo de
+operación. Crear WDM/red no bastaría para declarar QMI operativo, radio
+encendida o conexión móvil.
+
+No se ha comprobado de nuevo el `low-power`/error 47 de las sesiones antiguas.
+Recuperar QMI tampoco implica restaurar MBIM. Para cambiar la composición se
+necesita el canal AT validado descrito en la skill.
+
+## Cambios realizados
+
+Sólo se creó este informe. No se cargaron módulos, asociaron controladores,
+enviaron transferencias USB al módem, cambiaron servicios, perfiles de red,
+SIM, firmware, EC ni valores de alimentación.
+
+## Reinspección del 17 de noviembre de 2026, desde las <HORA_SESION>
+
+Esta comprobación se ejecutó con UID 0 y sí permitió leer el journal del
+arranque actual. El límite de permisos descrito antes corresponde únicamente
+a la inspección de las <HORA_SESION>. Se conserva aquella observación sin sustituirla.
+
+El inventario pasivo de la skill vuelve a identificar una única EM061K-GL
+`2c7c:6008`, en `3-4`, nodo `/dev/bus/usb/003/004`, con las mismas interfaces
+RmNet MI_00 y GPS MI_02, ambas sin controlador. Continúan ausentes los nodos
+WDM y las interfaces de red de esa unidad. La identidad de firmware, la SIM,
+la respuesta QMI, la radio y el registro móvil siguen sin consultar.
+
+Comprobaciones adicionales:
+
+- `modinfo` confirma los módulos instalados `qmi_wwan`, `cdc_mbim`, `cdc_wdm`
+  y `usbnet` para el kernel en ejecución; ninguno está cargado.
+- `modprobe --resolve-alias` no encuentra módulo para ninguno de los dos
+  modalias actuales. La lista de alias de `qmi_wwan` contiene la referencia
+  `2c7c:0121`, pero no `2c7c:6008`.
+- `modprobe --dry-run --verbose qmi_wwan` resuelve el módulo y sus dependencias.
+  Esta simulación no carga módulos ni prueba que una carga real tenga éxito.
+- `drivers_autoprobe=1`, el dispositivo y ambas interfaces tienen
+  `authorized=1`; `power/control=on` y `runtime_status=active`.
+- El kernel registra la enumeración del EM061K-GL a las <HORA_SESION> y los avisos
+  de interfaz 2 fuera del máximo declarado y ausencia de interfaz 1. Coinciden
+  con las dos interfaces numeradas 0 y 2 que conserva esta composición.
+  Estos avisos no demuestran por sí solos una avería física.
+- ModemManager está activo desde las <HORA_SESION>, pero `mmcli -L` sigue devolviendo
+  `No modems were found`; no se trata de una consulta durante los primeros
+  segundos del sondeo. NetworkManager informa `WWAN-HW=missing` y
+  `WWAN=enabled`. rfkill sólo publica WLAN y Bluetooth.
+- Las reglas de ModemManager incluyen marcas Sahara/Firehose para este VID:PID.
+  Esas marcas no asocian `qmi_wwan` ni acreditan un transporte EDL accesible.
+- No aparecen las automatizaciones de rescate enumeradas antes ni directivas
+  locales coincidentes en los archivos inspeccionados de modprobe/udev.
+
+El bloqueo inmediato identificado es la falta de asociación de un controlador
+de control/datos a la composición RmNet publicada. La ausencia de coincidencias
+de alias explica que la asociación automática no ocurra. No hay evidencia
+nueva para atribuir este estado a PIN, FCC/DPR o al `low-power` histórico.
+
+Se ejecutó exclusivamente el modo de planificación del helper:
+
+```text
+python3 -B scripts/rescatar_qmi.py --dispositivo 3-4
+```
+
+Resultado: `plan_sin_cambios`, acción propuesta `preparar_qmi_dtr` para
+`3-4:1.0`. El siguiente paso técnico, si se aborda la recuperación, es coordinar
+los consumidores, aplicar la asociación temporal y DTR, y comprobar modelo y
+modo de operación por el WDM que realmente se cree. El plan no demuestra que
+QMI vaya a responder ni que la radio esté operativa.
+
+En esta reinspección sólo se amplió el informe. No se aplicó el rescate ni se
+enviaron órdenes al módem; no se cambiaron servicios, módulos, asociación de
+controladores, alimentación, SIM, perfiles, composición USB ni firmware.
+
+## Consulta QMI temporal del 17 de noviembre de 2026, <HORA_SESION>
+
+Se recuperó temporalmente el control QMI siguiendo la vía B de la skill:
+ModemManager detenido, alta dinámica genérica en `qmi_wwan`, MI_00
+desasociada, DTR|RTS por usbfs y nueva asociación de MI_00. Antes de actuar se
+comprobó que sólo había una EM061K, que no había consumidores del nodo USB
+ni procesos qmi-proxy/qmicli/mbim-proxy/mbimcli, y que el perfil GSM existente
+tenía autoconexión desactivada. NetworkManager continuó funcionando.
+
+El WDM creado fue `/dev/cdc-wdm1`. Se verificó por sysfs que pertenecía a
+`3-4:1.0` antes de consultar. Las tres órdenes se completaron con código 0:
+
+```text
+qmicli --device /dev/cdc-wdm1 --device-open-qmi --dms-get-model
+Model: 'EM061K-GL'
+
+qmicli --device /dev/cdc-wdm1 --device-open-qmi --dms-get-revision
+Revision: 'EM061KGLAAR01A02M2G_01.015'
+
+qmicli --device /dev/cdc-wdm1 --device-open-qmi --dms-get-operating-mode
+Mode: 'low-power'
+HW restricted: 'no'
+```
+
+Estos resultados actualizan las capas pendientes de las inspecciones previas:
+QMI sí responde tras el tratamiento DTR y la versión instalada coincide con
+la investigada históricamente. `low-power` vuelve a estar medido. No se pidió
+encender, apagar ni reiniciar la radio, por lo que el error 47 sigue siendo un
+resultado histórico, no una respuesta nueva de esta sesión. Tampoco se
+consultó ni modificó la SIM.
+
+El kernel registró el fallo `-22` al sondear MI_02 con el ID dinámico; MI_00
+creó correctamente WDM/red y respondió a las consultas. La composición
+permaneció RmNet; no se intentaron aperturas MBIM ni servicios propietarios
+rechazados en las pruebas anteriores.
+
+Al terminar se retiraron la asociación de MI_00 y el ID dinámico añadido.
+Se descargaron los módulos incorporados para la prueba (`qmi_wwan`,
+`cdc_wdm`, `usbnet`, `mii`) y se restauró ModemManager, activo desde las
+<HORA_SESION>. La comprobación final de las <HORA_SESION> confirma las interfaces sin
+driver, ausencia de WDM/red, mismos bus/devnum y `power/control=on`, igual que
+al comienzo. El valor previo de DTR no era consultable; no se envió una orden
+adicional para imponer un valor de retorno supuesto. No hubo cambios
+persistentes de sistema, composición, radio, SIM o firmware.
+
+La identidad y el estado medidos no aportaban una premisa nueva para repetir
+las vías de cambio de composición que ya fallaron. En ese momento se preparó
+`solicitud-recuperacion-em061kgl.md` con los datos y las capacidades necesarias.
+Era un borrador local, no enviado. Esa vía quedó posteriormente descartada
+por la instrucción explícita del usuario de resolverlo por medios propios.
+
+## Investigación autónoma posterior del 17 de noviembre de 2026
+
+Quedan excluidas las solicitudes de soporte, documentación o intervención a
+Quectel, Lenovo y otros terceros. Se conserva esa directiva en las reglas
+extra del proyecto. El borrador anterior está marcado como descartado.
+
+Se obtuvo de LVFS el firmware exacto 01.015, se verificó su hash, se extrajo
+su rootfs y se reconstruyeron los símbolos del kernel para análisis estático.
+La separación entre `gsi.rmnet`/`qti`, `gsi.gps`/`qmuxbridge` y
+`gsi.mbim`/`mbimd` limita la hipótesis anterior del primer protocolo: la
+presencia del clasificador de `mbimd` no demuestra que MI_00 o MI_02 lleguen
+hasta él. El cambio rápido AT encontrado en el kernel requiere un ioctl
+local del módem y no es directamente una petición USB desde Debian.
+
+Los detalles, hashes y pruebas reproducibles están en
+[el informe de investigación](investigacion-rmnet/INFORME.md). No se ha
+identificado todavía una operación accesible que restaure MBIM. Esta tanda
+fue exclusivamente de descarga y análisis local; no accedió al módem ni
+cambió sus interfaces o el estado de los servicios del portátil.
