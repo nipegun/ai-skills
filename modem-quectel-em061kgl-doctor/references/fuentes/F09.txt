@@ -1,0 +1,229 @@
+# Registro operativo del intento de reflasheo EM061K-GL
+
+## 1. Alcance y autorización
+
+Fecha: 16 de agosto de 2026.
+
+El usuario autorizó expresamente intentar desde Debian el reflasheo completo
+del módem Quectel EM061K-GL con el paquete OEM Lenovo 01.017 y pidió documentar
+la operación completa. La autorización incluye aceptar el riesgo de que el
+módulo deje de arrancar, pero no elimina las puertas técnicas necesarias para
+evitar escribir en el dispositivo equivocado o comenzar un borrado sin una
+sesión EDL funcional.
+
+Este registro no incluye IMEI, ICCID, IMSI, números de serie ni credenciales.
+
+## 2. Artefacto autorizado
+
+```text
+/home/<USUARIO>/.cache/gnome-software/fwupd/0c8e154a5ec1f7daf10189ab74dd837e1018823f051d13a2c613647f1832ebfc-EM061KGLAAR01A02M2G_01.017.01.017.cab
+```
+
+| Propiedad | Valor comprobado |
+|---|---|
+| Tamaño | 83.171.378 bytes |
+| SHA-256 | `0c8e154a5ec1f7daf10189ab74dd837e1018823f051d13a2c613647f1832ebfc` |
+| Firmware de partida | `EM061KGLAAR01A02M2G_01.015` |
+| Firmware de destino | `EM061KGLAAR01A02M2G_01.017.01.017` |
+
+No está autorizado sustituir este CAB, modificar su XML, cambiar su
+programador Firehose ni utilizar imágenes de otro modelo.
+
+## 3. Puertas operativas
+
+El procedimiento sólo puede avanzar en este orden:
+
+1. Alimentación de red conectada y batería con margen suficiente.
+2. Identidad inequívoca del módem de ejecución `2c7c:6008`.
+3. Entrada comprobada en EDL `05c6:9008`.
+4. Negociación Sahara correcta y aceptación en RAM del programador OEM.
+5. Vía de reintento conservada si el firmware normal deja de arrancar.
+6. Sólo entonces, ejecución íntegra del XML mediante una implementación que
+   conserve todos los atributos Quectel auditados.
+7. Reinicio, nueva enumeración y comprobación de MBIM.
+
+No se enviará una operación Firehose de borrado mientras falte cualquiera de
+las cinco primeras puertas.
+
+## 4. Preinspección
+
+| Comprobación | Resultado |
+|---|---|
+| Usuario efectivo | `root` |
+| Sistema | Debian 13, kernel `6.12.101+deb13-amd64` |
+| Espacio libre en el sistema de archivos de trabajo | `<ESPACIO_SUFICIENTE_VERIFICADO>` |
+| Alimentación de red | **No conectada** (`AC/online=0`) |
+| Batería | `<NIVEL_BATERIA>`, descargándose |
+| ModemManager | Activo |
+| fwupd daemon | Inactivo |
+| USB de ejecución | `2c7c:6008` |
+| Configuración USB | `DIAG_SER_RMNET` |
+| Interfaces publicadas | MI_00 `RmNet`; MI_02 `GPS` |
+| Puerto de control | `/dev/cdc-wdm1`, QMI |
+| Estado del módem | Deshabilitado, potencia baja |
+
+Resultado de la puerta de alimentación: **bloqueada**. Se puede continuar con
+preparación y diagnóstico sin escritura, pero no con Sahara/Firehose hasta
+conectar el cargador.
+
+### 4.1. Anulación expresa de la puerta de alimentación
+
+El usuario ordenó continuar a pesar de que el portátil seguía funcionando con
+batería y descargándose. Se registra la anulación consciente de esta puerta.
+La primera entrada EDL seguirá dedicada exclusivamente a cargar el programador
+en RAM y obtener la copia de NAND; no incluirá ningún `erase` ni `program`.
+
+## 5. Cronología
+
+- Se registró la autorización explícita del usuario.
+- Se volvió a verificar el CAB mediante tamaño y SHA-256.
+- Se confirmó que el módem continúa en 01.015 y `2c7c:6008`.
+- Se detuvo el avance destructivo al comprobar que el portátil estaba usando
+  únicamente la batería sin cargador.
+- El usuario ordenó reanudar el procedimiento sin conectar el cargador y
+  aceptó expresamente ese riesgo adicional.
+- Se instaló `qdl` 1.0 desde el repositorio oficial de Debian. No se actualizó
+  ni sustituyó ningún paquete existente.
+- Se extrajeron los 14 archivos del CAB en
+  `/var/tmp/em061k-flash-20260816/payload`. El ZIP y los hashes del programador,
+  el XML y `sbl1.mbn` volvieron a coincidir con la fase 1.
+- Se preparó una operación Firehose de lectura completa de la partición NAND
+  física 0: 131.072 sectores de 2.048 bytes, exactamente 256 MiB. `qdl` aceptó
+  el XML y permaneció esperando un dispositivo EDL; no abrió el módem de
+  ejecución.
+
+## 6. Sonda QCDM de sólo lectura
+
+Se creó [`sonda-qcdm-em061k.py`](./sonda-qcdm-em061k.py). Sólo transmite
+`DIAG_CMD_VERSION_INFO` con la trama `7e 00 78 f0 7e`, generada con el mismo
+CRC que `libqcdm` de ModemManager 1.24.0. No contiene la orden EDL.
+
+ModemManager se detuvo durante las sondas y se restauró al terminar. MI_00 se
+desasoció una vez de `qmi_wwan` para permitir el acceso directo y volvió a
+quedar asociado correctamente.
+
+| Transporte | Resultado |
+|---|---|
+| `/dev/cdc-wdm1` | Ninguna respuesta |
+| MI_00 con `qmi_wwan` temporalmente desasociado | Ninguna respuesta |
+| MI_02 | Respuesta QMUX válida; no es QCDM |
+
+No existe, por tanto, una respuesta que permita identificar cualquiera de los
+canales actuales como puerto QCDM. **No se ha enviado la orden QCDM EDL.**
+
+## 7. Preparación de la herramienta de recuperación
+
+El `qdl` de Debian admite lectura Firehose, pero no comprende el primer
+`erase` especial de Quectel y añade atributos que no existen en este XML. Se
+preparó una compilación local y no instalada con estos cambios acotados:
+
+- transmitir sin cambios los cinco atributos Quectel
+  `a_rawdata_start_sector`, `b_rawdata_num_sector`, `c_project_name`,
+  `d_project_type` y `vendor`;
+- incluir `physical_partition_number` en los borrados NAND normales;
+- no inventar `last_sector` cuando el XML no lo contiene;
+- aceptar que las entradas `program` del CAB no tienen atributo `label`;
+- ejecutar y sincronizar todas las lecturas antes del primer borrado;
+- ofrecer un modo `--validate-only` que no abre ningún dispositivo.
+
+Validación offline obtenida:
+
+```text
+quectel-rawdata: start=13952 sectors=512 project=EM061KGL type=STD vendor=quectel
+plan: erase=14 quectel-rawdata=1 program=13
+XML validation completed; no device opened
+```
+
+SHA-256 de la compilación local:
+
+```text
+<HASH_COMPILACION_LOCAL_OMITIDO>
+```
+
+Esta herramienta todavía no se ha conectado a un dispositivo EDL ni ha
+transmitido Sahara o Firehose.
+
+## 8. Primer intento de entrada EDL
+
+Se creó [`entrar-edl-em061k.py`](./entrar-edl-em061k.py), con SHA-256:
+
+```text
+0f8045d6d61d8b29f1f1aae375260085d3b1865ce05ca55f8453e98835f071de
+```
+
+La utilidad contiene exclusivamente la trama QCDM EDL
+`4b 65 01 00 54 0f 7e`, comprueba la identidad USB y DMI antes de actuar,
+envía la trama una sola vez por ejecución y no contiene operaciones Sahara,
+Firehose, `erase` o `program`.
+
+Antes del primer envío se dejó `qdl` oficial esperando `05c6:9008` con el
+programador OEM y **únicamente** `read-nand0.xml`. ModemManager se detuvo y se
+comprobó que `qmi-proxy` ya no poseía el dispositivo.
+
+| Intento | Estado previo | Resultado tras 8 s |
+|---|---|---|
+| `/dev/cdc-wdm1` | MI_00 asociado a `qmi_wwan` | Continuó en `2c7c:6008` |
+| Control USB MI_00 | MI_00 desasociado | Continuó en `2c7c:6008` |
+| Control USB MI_02 | MI_00 desasociado | Continuó en `2c7c:6008` |
+
+Cada transporte recibió un solo envío. El receptor `qdl` no detectó nunca un
+dispositivo EDL, por lo que se terminó con `SIGINT` mientras todavía mostraba
+`Waiting for EDL device`. No se negoció Sahara, no se cargó el programador y
+no se leyó, borró ni programó la NAND.
+
+Después de los intentos se volvió a asociar exactamente `3-4:1.0` a
+`qmi_wwan`, se inició ModemManager y éste volvió a reconocer la EM061K-GL en
+`2c7c:6008` como módem 0.
+
+## 9. Vías QMI DMS de descarga comprobadas
+
+La revisión del código fuente de `libqmi` 1.36.0 descubrió dos operaciones
+estándar que no habían sido incluidas en el diagnóstico anterior:
+
+- DMS `0x004F/0x0050`, consulta y selección de *boot and recovery image
+  download mode*;
+- DMS `0x003E`, `Set Firmware ID`, que el actualizador `qmi-firmware-update`
+  intenta como solicitud de reinicio en *boot-and-hold* antes de la anterior.
+
+Con ModemManager detenido se hicieron primero las consultas de sólo lectura:
+
+| Operación | Respuesta exacta |
+|---|---|
+| DMS `Get Supported Messages` | `NotSupported (94)` |
+| DMS `Get Boot Image Download Mode` (`0x004F`) | `WmsInvalidMessageId (57)` |
+
+Al estar rechazada la consulta `0x004F`, no se envió la escritura `0x0050`.
+Después se dejó de nuevo `qdl` oficial esperando EDL con el XML que sólo lee
+la NAND y se envió una sola vez DMS `Set Firmware ID` (`0x003E`). El módem
+respondió `WmsInvalidMessageId (57)` y continuó enumerado en `2c7c:6008`.
+`qdl` no recibió ningún dispositivo y se terminó con `SIGINT`.
+
+Esta prueba tampoco abrió Sahara ni Firehose y no modificó la NAND. Al acabar
+se restauró ModemManager, que volvió a reconocer el módem 0.
+
+## 10. Comprobación de una entrada EDL física pública
+
+La documentación primaria pública disponible para la EM061K-GL no identifica
+un pin o punto `USB_BOOT`/EDL. El manual de hardware sólo documenta USB 2.0 en
+los pines M.2 7 (`USB_DP`) y 9 (`USB_DM`), indica que deben reservarse puntos
+de prueba para esas líneas y ordena dejar sin conectar los pines llamados
+`RESERVED`. Eso no permite deducir cuál de los puntos de la placa, si existe,
+fuerza la ROM EDL ni su nivel eléctrico.
+
+Fuentes consultadas:
+
+- [Quectel: página oficial y recursos de la EM061K-GL](https://www.quectel.com/product/lte-a-em061k-gl/)
+- [Manual de hardware EM061K-GL publicado en el expediente FCC](https://fcc.report/FCC-ID/xmr2023em061kgl2/6647409.pdf)
+
+No se puenteó ningún contacto ni pin reservado.
+
+## 11. Estado actual
+
+La batería continuó descargándose durante las pruebas. La puerta de alimentación
+fue anulada expresamente por el usuario.
+
+**Los tres transportes expuestos rechazaron en la práctica la transición QCDM
+a EDL y las dos operaciones DMS de entrada comprobables fueron rechazadas por
+el firmware. La documentación pública no define una entrada física EDL para
+esta tarjeta. Se restauró el estado inicial. No se ha cargado el programador y
+no se ha leído ni escrito la NAND.**

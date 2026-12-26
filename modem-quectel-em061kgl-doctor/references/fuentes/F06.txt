@@ -1,0 +1,813 @@
+# Desbloqueo de la SIM, recuperación y activación de `wwan0`
+
+## 1. Objetivo y alcance
+
+Esta guía reúne los dos problemas distintos que se han presentado con la WWAN de este equipo:
+
+1. El módem está en su composición normal **MBIM**, pero la SIM tiene PIN2 o Fixed Dialing Number (FDN) activo, o la radio queda en bajo consumo.
+2. El módem cambia a una composición anómala **RmNet/QMI**, deja de asociarse automáticamente con `cdc_mbim` y desaparecen `wwan0` y `/dev/cdc-wdm*`.
+
+El segundo caso fue diagnosticado entre el 6 y el 10 de agosto de 2026. Se consiguió que el kernel volviese a registrar `/dev/cdc-wdm1` y `wwan0`, se verificó la comunicación QMI con el módem y se instaló una recuperación automática para los arranques posteriores. También se descubrió que MI_02 ofrece un segundo transporte QMUX funcional mediante solicitudes CDC por el endpoint de control. Ninguno de los dos transportes permite restaurar MBIM ni poner la radio en estado `online`.
+
+Estado alcanzado al cerrar el diagnóstico:
+
+- El arranque detecta automáticamente la composición RmNet y asocia correctamente `qmi_wwan`.
+- ModemManager encuentra la EM061K-GL mediante `cdc-wdm1` y `wwan0`.
+- El módem permanece en `power state: low`; el intento de ponerlo `online` devuelve QMI error 47.
+- Los perfiles `<PERFIL_GSM_1>` y `<PERFIL_GSM_2>` quedan con autoconexión desactivada para evitar un bucle de intentos y timeouts.
+
+> [!IMPORTANT]
+> Que exista `wwan0` no significa que ya haya una conexión móvil. En el estado recuperado aparece como `DOWN` porque todavía no se puede encender la radio ni crear el bearer de datos.
+
+## 2. Equipo y módem comprobados
+
+- Equipo: Lenovo ThinkPad L14 Gen 6 AMD.
+- Tipo de máquina: `21SE`.
+- SKU: `21SECTO1WW`.
+- Módem: Quectel EM061K-GL.
+- USB VID:PID: `2c7c:6008`.
+- Firmware observado: `EM061KGLAAR01A02M2G_01.015`.
+- Configuración de operador observada: `ROW_Generic_3GPP`.
+- Sistema de la prueba: Debian 13.
+- Kernel de la prueba: `6.12.100+deb13-amd64`.
+- ModemManager de la prueba: `1.24.0`.
+
+El identificador `2c7c:6008` es normal para esta tarjeta tanto en MBIM como en RmNet. En la incidencia nueva no cambió realmente el VID:PID: cambió la **composición USB** publicada detrás del mismo identificador. En otros firmwares o variantes OEM, el dispositivo puede volver a enumerarse con otro PID después de cambiar la composición; eso también puede ser normal. Por tanto, no se debe identificar el modo sólo por el VID:PID: hay que volver a ejecutar `lsusb` y comprobar los descriptores de las interfaces y el controlador asociado.
+
+Comandos para volver a identificar el equipo sin depender de esta documentación:
+
+```bash
+cat /sys/class/dmi/id/product_name
+cat /sys/class/dmi/id/product_version
+cat /sys/class/dmi/id/product_sku
+lsusb -d 2c7c:6008
+```
+
+Cuando ModemManager no vea la tarjeta, el modelo se puede confirmar después del rescate QMI con `--dms-get-model`, como se explica en la sección 6.7.
+
+## 3. Seguridad y precauciones
+
+- No guardar el PIN1, PIN2, PUK ni PUK2 en este archivo.
+- Antes de introducir un PIN, consultar siempre los intentos restantes.
+- Tres PIN2 incorrectos bloquean el PIN2 y obligan a usar el PUK2.
+- Los nombres `cdc-wdm1`, `wwan0` y `Modem/0` pueden cambiar entre arranques. Comprobarlos antes de copiar comandos.
+- La ruta USB `3-4:1.0` también puede cambiar. No reutilizarla sin comprobarla.
+- No flashear firmware genérico. Si finalmente hiciera falta, usar únicamente firmware OEM de Lenovo específico para la EM061K-GL y para este equipo.
+- El alta escrita directamente en `qmi_wwan/new_id` sólo dura hasta que se descargue el módulo o se reinicie. En este equipo ya existe un servicio que la reconstruye automáticamente; en otro sistema hay que instalarlo o repetir el rescate manual.
+
+## 4. Diagnóstico rápido y elección del caso
+
+Ejecutar primero:
+
+```bash
+lsusb -d 2c7c:6008
+lsusb -t
+usb-devices
+ls -l /dev/cdc-wdm* 2>/dev/null
+ip -brief link
+mmcli -L
+```
+
+Interpretación:
+
+| Síntoma | Caso que se debe seguir |
+|---|---|
+| No aparece `2c7c:6008` | Revisar BIOS, estado WWAN, alimentación o realizar un apagado en frío. Esta guía presupone que el dispositivo USB existe. |
+| `cdc_mbim` controla la tarjeta y existen `/dev/cdc-wdmX` y `wwan0` | Seguir el [caso A: MBIM, SIM y radio](#5-caso-a-composición-mbim-desbloqueo-de-la-sim-y-encendido-de-la-radio). |
+| La interfaz se llama `RmNet`, usa clase `ff/ff/ff` y no existe `wwan0` | No iniciar todavía la activación del caso A. Leer primero el [requisito `usbnet=2`](#42-requisito-previo-para-la-activación-en-linux-usbnet2). Si no existe un canal AT para cambiar la composición, seguir el [caso B: rescate RmNet/QMI](#6-caso-b-composición-rmnetqmi-y-ausencia-de-wwan0). |
+| ModemManager ve el módem, intenta pasar a `enabling`, vuelve a `disabled/low` y devuelve QMI error 47 | Leer el [estado pendiente: composición MBIM y bloqueo FCC](#8-estado-pendiente-restaurar-mbim-y-desbloquear-la-radio-fcc). |
+
+### 4.1. Distinguir MBIM de RmNet
+
+Para localizar los nombres de las interfaces USB:
+
+```bash
+for vRutaInterfaz in /sys/bus/usb/devices/*:*/interface; do
+  printf '%s: %s\n' \
+    "$(basename "$(dirname "$vRutaInterfaz")")" \
+    "$(cat "$vRutaInterfaz" 2>/dev/null)"
+done
+```
+
+Composición MBIM normal observada para la EM061K-GL:
+
+```text
+interfaz 0: clase 02, subclase 0e, controlador cdc_mbim
+interfaz 1: clase 0a, datos de cdc_mbim
+interfaz 2: GPS
+```
+
+Composición RmNet observada durante la incidencia:
+
+```text
+3-4:1.0: clase ff/ff/ff, nombre RmNet, tres endpoints
+3-4:1.2: clase ff/ff/ff, nombre GPS, un endpoint
+```
+
+### 4.2. Requisito previo para la activación en Linux: `usbnet=2`
+
+> [!IMPORTANT]
+> El procedimiento de activación del caso A presupone que el módem ya publica la composición MBIM (`usbnet=2`). Si se encuentra en RmNet (`usbnet=0`), hay que restaurar primero MBIM y dejar que el dispositivo vuelva a enumerarse antes de consultar el PIN, modificar FDN, encender la radio o crear la conexión móvil. Recuperar provisionalmente `wwan0` mediante `qmi_wwan` no sustituye este requisito.
+
+El manual de comandos AT de la familia **EG06xK / Ex120K / EM06xK**, en cuya lista de módulos aplicables figura la EM061K-GL, documenta cuatro modos para `AT+QCFG="usbnet"`:
+
+```text
+AT+QCFG="usbnet",0   -> RmNet
+AT+QCFG="usbnet",1   -> ECM
+AT+QCFG="usbnet",2   -> MBIM
+AT+QCFG="usbnet",3   -> RNDIS
+```
+
+Por tanto, para la EM061K-GL la correspondencia y el uso habitual en Linux son:
+
+| Valor | Protocolo | En Linux |
+|---|---|---|
+| `0` | RmNet | Qualcomm/Quectel, normalmente QMI/RmNet |
+| `1` | ECM | Ethernet USB estándar |
+| `2` | MBIM | `cdc_mbim`, muy bien soportado |
+| `3` | RNDIS | Ethernet USB, más orientado a Windows |
+
+Si la composición actual todavía ofrece un puerto AT funcional, consultar el valor, cambiarlo a MBIM y reiniciar el módulo:
+
+```text
+AT+QCFG="usbnet"
+AT+QCFG="usbnet",2
+AT+CFUN=1,1
+```
+
+`AT+QCFG="usbnet",2` guarda el cambio en la memoria no volátil y entra en vigor después de reiniciar el módulo. Durante el reinicio, el dispositivo USB desaparece y vuelve a enumerarse. El PID puede cambiar según el firmware o la personalización OEM; no es un error por sí mismo. En la unidad documentada aquí se mantuvo `2c7c:6008` tanto en RmNet como en MBIM. Lo que debe verificarse después es que existan los descriptores MBIM y que el kernel asocie `cdc_mbim`:
+
+```bash
+lsusb
+lsusb -t
+usb-devices
+ls -l /dev/cdc-wdm* 2>/dev/null
+ip -brief link
+```
+
+No se debe ejecutar el cambio sobre una interfaz que no sea realmente un puerto AT. En la incidencia de esta guía, `usbnet=0` sólo exponía `RmNet` y `GPS`, sin ningún canal AT utilizable, por lo que no fue posible enviar de forma segura `AT+QCFG="usbnet",2` desde Linux. En ese estado, el caso B sólo permite recuperar temporalmente el transporte QMI para diagnosticar; la restauración definitiva de MBIM requiere el procedimiento oficial descrito en la sección 8.5.
+
+## 5. Caso A: composición MBIM, desbloqueo de la SIM y encendido de la radio
+
+Este procedimiento ya había funcionado cuando el módem estaba en MBIM. Antes de empezarlo, confirmar que la composición es `usbnet=2`, que `cdc_mbim` controla la tarjeta y que existe `/dev/cdc-wdmX`. Si se detecta `usbnet=0` o una interfaz llamada `RmNet`, detenerse y seguir primero la sección 4.2. Los ejemplos usan `/dev/cdc-wdm1` y `Modem/0`; sustituirlos si el sistema asigna otros índices.
+
+### 5.1. Consultar el módem y los intentos de PIN
+
+```bash
+mmcli -L
+mmcli -m 0
+sudo mbimcli -p -d /dev/cdc-wdm1 --query-pin-state
+```
+
+El caso resuelto anteriormente mostraba información equivalente a:
+
+```text
+PIN state: 'locked'
+PIN type: 'pin2'
+Remaining attempts: '3'
+```
+
+En `mmcli -m 0` también aparecía:
+
+```text
+lock: sim-pin2
+power state: low
+enabled locks: fixed-dialing
+```
+
+### 5.2. Desbloquear temporalmente el PIN2
+
+La lectura oculta evita guardar el PIN2 en el historial del shell:
+
+```bash
+read -rsp 'PIN2 de la SIM: ' PIN2_SIM
+printf '\n'
+sudo mbimcli -p -d /dev/cdc-wdm1 --enter-pin="pin2,${PIN2_SIM}"
+```
+
+Resultado esperado:
+
+```text
+PIN operation successful
+PIN state: 'unlocked'
+PIN type: 'pin2'
+```
+
+### 5.3. Desactivar FDN
+
+```bash
+sudo mbimcli -p -d /dev/cdc-wdm1 \
+  --quectel-set-command="at,AT+CLCK=\"FD\",0,\"${PIN2_SIM}\""
+```
+
+Resultado esperado:
+
+```text
+AT+CLCK="FD",0,"<PIN2>"
+OK
+```
+
+El significado de `AT+CLCK="FD",0,"<PIN2>"` es:
+
+- `FD`: Fixed Dialing Number.
+- `0`: desactivar.
+- `<PIN2>`: autorizar el cambio con el PIN2 de la SIM.
+
+### 5.4. Verificar FDN y borrar la variable sensible
+
+```bash
+sudo mbimcli -p -d /dev/cdc-wdm1 \
+  --quectel-set-command='at,AT+CLCK="FD",2'
+unset PIN2_SIM
+```
+
+Resultado esperado:
+
+```text
+AT+CLCK="FD",2
++CLCK: 0
+OK
+```
+
+`+CLCK: 0` confirma que FDN está desactivado.
+
+### 5.5. Encender la radio
+
+```bash
+sudo mbimcli -p -d /dev/cdc-wdm1 \
+  --quectel-set-command='at,AT+CFUN=1'
+```
+
+Resultado esperado:
+
+```text
+AT+CFUN=1
+OK
+```
+
+`AT+CFUN=1` solicita funcionalidad completa al módem.
+
+### 5.6. Desactivar el PIN1, sólo si se desea
+
+Esta operación modifica la SIM y no es necesaria para recuperar `wwan0`:
+
+```bash
+read -rsp 'PIN1 actual de la SIM: ' PIN1_SIM
+printf '\n'
+sudo mbimcli -p -d /dev/cdc-wdm1 --disable-pin="pin1,${PIN1_SIM}"
+unset PIN1_SIM
+```
+
+En esta EM061K-GL, intentar deshabilitar permanentemente el PIN2 por MBIM devolvió `NoDeviceSupport`. Esto no impide el uso normal si FDN ya está desactivado.
+
+### 5.7. Refrescar servicios y reconectar los datos
+
+```bash
+sudo systemctl restart ModemManager
+sleep 12
+mmcli -L
+mmcli -m 0
+nmcli connection down '<PERFIL_GSM_1>' 2>/dev/null || true
+nmcli connection up '<PERFIL_GSM_1>'
+```
+
+Comprobación final:
+
+```bash
+mmcli -m 0
+nmcli device status
+ip -brief link show wwan0
+ping -c 3 -I wwan0 8.8.8.8
+```
+
+Un estado completamente funcional debe mostrar el módem conectado, la radio encendida y el servicio de paquetes asociado.
+
+En el caso MBIM resuelto anteriormente se alcanzó este estado:
+
+```text
+state: connected
+power state: on
+packet service state: attached
+gsm:cdc-wdm1:connected
+```
+
+Y `ping -I wwan0` recibió respuestas, confirmando que no sólo existía la interfaz, sino que había tráfico de datos.
+
+Métodos que no fueron útiles en ese caso:
+
+- `mmcli --command` no estaba disponible sin ejecutar ModemManager en modo de depuración.
+- `mbimcli --disable-pin='pin2,...'` devolvió `NoDeviceSupport`; se desbloqueó PIN2 para modificar FDN, pero no se deshabilitó permanentemente.
+
+## 6. Caso B: composición RmNet/QMI y ausencia de `wwan0`
+
+### 6.1. Síntoma confirmado
+
+Un apagado completo seguido de un nuevo encendido no corrigió la composición. Antes del rescate se observó:
+
+- `lsusb` sí mostraba `2c7c:6008 Quectel EM061K-GL`.
+- La interfaz USB 0 se llamaba `RmNet` y era `ff/ff/ff`.
+- La interfaz USB 2 se llamaba `GPS`.
+- `cdc_mbim` no podía asociarse porque no había descriptores MBIM.
+- No existían `/dev/cdc-wdm*` ni `wwan0`.
+
+Esto encaja con que anteriormente se guardase en la NVM del módem una configuración equivalente a:
+
+```text
+AT+QCFG="usbnet",0
+```
+
+El manual de la familia Quectel confirma que `usbnet=0` corresponde a RmNet y `usbnet=2` corresponde a MBIM, por lo que los descriptores observados son coherentes con el modo RmNet documentado. No se ha podido consultar directamente `AT+QCFG="usbnet"` en la unidad afectada porque el modo actual no expone un canal AT utilizable.
+
+### 6.2. Evitar el bucle de autoconexión durante el diagnóstico
+
+NetworkManager tenía dos perfiles GSM con autoconexión, `<PERFIL_GSM_1>` y `<PERFIL_GSM_2>`. `<PERFIL_GSM_1>` intentaba conectarse repetidamente mientras ModemManager aún diagnosticaba el módem.
+
+Comprobarlo con:
+
+```bash
+nmcli -f NAME,UUID,TYPE,AUTOCONNECT,DEVICE connection show
+```
+
+Antes de repetir la reparación, desactivar temporalmente la autoconexión de los perfiles GSM existentes:
+
+```bash
+sudo nmcli connection modify '<PERFIL_GSM_1>' connection.autoconnect no
+sudo nmcli connection modify '<PERFIL_GSM_2>' connection.autoconnect no
+sudo nmcli connection down '<PERFIL_GSM_1>' 2>/dev/null || true
+sudo systemctl stop ModemManager
+```
+
+Esto no afecta a la conexión Wi-Fi.
+
+### 6.3. Localizar la interfaz RmNet real
+
+```bash
+grep -l -x 'RmNet' /sys/bus/usb/devices/*:*/interface
+```
+
+En la sesión resuelta devolvió:
+
+```text
+/sys/bus/usb/devices/3-4:1.0/interface
+```
+
+Por tanto, la interfaz era `3-4:1.0`. En otro arranque puede ser distinta.
+
+### 6.4. Intento incompleto que no se debe usar solo
+
+Esta alta genérica crea los dispositivos, pero no aplica la particularidad DTR que necesita esta tarjeta:
+
+```bash
+sudo modprobe qmi_wwan
+echo '2c7c 6008' | sudo tee /sys/bus/usb/drivers/qmi_wwan/new_id
+```
+
+El resultado engañoso fue:
+
+- Aparecieron `/dev/cdc-wdm1` y `wwan0`.
+- `wwan0` apareció inicialmente como una interfaz Ethernet con dirección MAC.
+- Todas las transacciones QMI expiraban, incluso `Sync`.
+
+No considerar este estado una reparación correcta.
+
+### 6.5. Alta efectiva de `qmi_wwan` con DTR
+
+Definir la ruta comprobada en este arranque:
+
+```bash
+INTERFAZ_RMNET='3-4:1.0'
+```
+
+Si se aplicó antes el alta genérica, desasociarla y retirar ese ID dinámico:
+
+```bash
+if [ -L "/sys/bus/usb/drivers/qmi_wwan/${INTERFAZ_RMNET}" ]; then
+  echo "${INTERFAZ_RMNET}" |
+    sudo tee /sys/bus/usb/drivers/qmi_wwan/unbind
+fi
+
+echo '2c7c 6008' |
+  sudo tee /sys/bus/usb/drivers/qmi_wwan/remove_id || true
+```
+
+Añadir después el ID usando como referencia la configuración DTR del Quectel `2c7c:0121`:
+
+```bash
+echo '2c7c 6008 ff 2c7c 0121' |
+  sudo tee /sys/bus/usb/drivers/qmi_wwan/new_id
+```
+
+Los cinco campos significan:
+
+| Campo | Valor | Uso |
+|---|---|---|
+| Vendor nuevo | `2c7c` | Quectel |
+| Product nuevo | `6008` | EM061K-GL |
+| Clase de interfaz | `ff` | Interfaz propietaria RmNet |
+| Vendor de referencia | `2c7c` | Quectel |
+| Product de referencia | `0121` | Copiar la configuración del controlador que activa DTR |
+
+Éste fue el cambio decisivo: después de aplicarlo, QMI `Sync` respondió inmediatamente. El modo raw-IP no lo establece directamente este ID dinámico: ModemManager lo negocia después mediante `/sys/class/net/wwan0/qmi/raw_ip`.
+
+Puede aparecer un mensaje como éste para la interfaz GPS:
+
+```text
+qmi_wwan 3-4:1.2: probe with driver qmi_wwan failed with error -22
+```
+
+No es el fallo principal si `3-4:1.0` sí queda asociada, existe `cdc-wdmX` y aparece `wwan0`. La interfaz GPS no tiene los endpoints necesarios para `qmi_wwan`.
+
+### 6.6. Verificar los dispositivos recuperados
+
+```bash
+ls -l /dev/cdc-wdm*
+ip -brief link
+sudo journalctl -k -n 100 --no-pager |
+  grep -Ei 'qmi|wwan|cdc-wdm|2c7c|6008'
+```
+
+Resultado observado:
+
+```text
+/dev/cdc-wdm1
+wwan0  DOWN  <POINTOPOINT,MULTICAST,NOARP>
+```
+
+Justo después de asociar el controlador, `raw_ip` puede seguir mostrando `N` y `wwan0` puede tener temporalmente aspecto Ethernet. Cuando ModemManager abre el puerto QMI, cambia ese atributo a `Y` y la interfaz pasa a `POINTOPOINT,MULTICAST,NOARP`:
+
+```bash
+cat /sys/class/net/wwan0/qmi/raw_ip
+ip -brief link show wwan0
+```
+
+Por tanto, la prueba decisiva del alta correcta no es sólo el aspecto de la interfaz, sino que una petición QMI reciba respuesta. `wwan0` en `DOWN` confirma que la interfaz de red ya está registrada; todavía no confirma una sesión de datos.
+
+### 6.7. Verificar QMI con una operación que sí funciona
+
+Con ModemManager detenido:
+
+```bash
+sudo qmicli \
+  -d /dev/cdc-wdm1 \
+  --device-open-qmi \
+  --dms-get-model
+```
+
+Resultado observado:
+
+```text
+[/dev/cdc-wdm1] Device model retrieved:
+        Model: 'EM061K-GL'
+```
+
+Esta consulta DMS es la prueba útil de que el transporte QMI funciona.
+
+No usar `--get-service-version-info` como única prueba de salud. En esta composición, QMI `Sync` respondió correctamente, pero `Get Version Info` expiró. Aun así, `--dms-get-model` funcionó.
+
+### 6.8. Consultar y verificar PIN2 mediante el servicio QMI UIM
+
+Este firmware no admite las operaciones antiguas de SIM incluidas en el servicio DMS. Estos comandos devolvieron `NotSupported (94)` y no se deben usar para diagnosticar esta tarjeta:
+
+```bash
+sudo qmicli -d /dev/cdc-wdm1 --device-open-qmi --dms-uim-get-pin-status
+sudo qmicli -d /dev/cdc-wdm1 --device-open-qmi --dms-uim-verify-pin='PIN2,...'
+```
+
+La vía correcta en la composición QMI es el servicio UIM moderno. Detener primero ModemManager y comprobar el estado y los intentos restantes:
+
+```bash
+sudo systemctl stop ModemManager
+sudo qmicli \
+  -d /dev/cdc-wdm1 \
+  --device-open-qmi \
+  --uim-get-card-status
+```
+
+En esta sesión se observó una USIM preparada, PIN1 desactivado, tres intentos de PIN2 y este estado:
+
+```text
+PIN2 state: 'enabled-not-verified'
+PIN2 retries: '3'
+PUK2 retries: '10'
+```
+
+Sólo después de confirmar los intentos restantes, verificar PIN2 en la sesión de aprovisionamiento GW principal:
+
+```bash
+read -rsp 'PIN2 de la SIM: ' PIN2_SIM
+printf '\n'
+sudo qmicli \
+  -d /dev/cdc-wdm1 \
+  --device-open-qmi \
+  --uim-verify-pin="PIN2,${PIN2_SIM},session-type=primary-gw-provisioning"
+unset PIN2_SIM
+```
+
+El resultado comprobado fue `PIN verified successfully`; una consulta posterior cambió el estado a `enabled-verified` sin consumir intentos. Esto desbloquea PIN2 durante la sesión, pero **no** resolvió el bloqueo de radio: `--dms-set-operating-mode=online` continuó devolviendo QMI error 47 y el modo permaneció en `low-power`.
+
+### 6.9. Reiniciar ModemManager y esperar el sondeo completo
+
+```bash
+sudo systemctl start ModemManager
+sleep 12
+mmcli -L
+mmcli -m 0
+```
+
+Esperar sólo tres u ocho segundos produjo temporalmente:
+
+```text
+No modems were found
+```
+
+No era un rechazo definitivo. El diario mostró esta secuencia unos segundos después:
+
+```text
+probe step: QMI
+creating modem with plugin 'quectel' and '2' ports (2c7c:6008)
+modem ... successfully created
+```
+
+Después, `mmcli -L` sí mostró:
+
+```text
+/org/freedesktop/ModemManager1/Modem/0 [Quectel] EM061K-GL
+```
+
+Durante el arranque puede aparecer brevemente `state: enabling`. Una vez terminado el intento inicial de encendido, `mmcli -m 0` confirmó de forma estable:
+
+```text
+drivers: qmi_wwan
+primary port: cdc-wdm1
+ports: cdc-wdm1 (qmi), wwan0 (net)
+state: disabled
+power state: low
+```
+
+## 7. Bucle de ModemManager y NetworkManager
+
+Con `<PERFIL_GSM_1>` en autoconexión, NetworkManager solicitó una conexión una y otra vez. ModemManager intentaba cambiar la radio de `low` a `online`, recibía:
+
+```text
+Couldn't set operating mode: QMI protocol error (47): 'UnknownError'
+```
+
+Después aparecieron timeouts consecutivos hasta:
+
+```text
+port cdc-wdm1 timed out 10 consecutive times, marking modem as invalid
+```
+
+Con la autoconexión desactivada todavía puede producirse un único intento de encendido durante la inicialización de ModemManager. En la prueba controlada éste falló con QMI error 47, pero el módem volvió a `disabled/low` sin entrar en la cadena de diez timeouts.
+
+Si esto ocurre:
+
+1. Desactivar temporalmente la autoconexión de todos los perfiles GSM.
+2. Reiniciar ModemManager.
+3. Esperar al menos doce segundos.
+4. Consultar `mmcli -L` y `mmcli -m 0` antes de intentar una conexión.
+
+Comandos de diagnóstico:
+
+```bash
+nmcli -f NAME,UUID,TYPE,AUTOCONNECT,DEVICE connection show
+sudo journalctl -u ModemManager -n 200 --no-pager
+```
+
+No volver a activar la autoconexión hasta que la radio pueda alcanzar `power state: on`. Activar únicamente el perfil correspondiente a la SIM instalada; por ejemplo:
+
+```bash
+sudo nmcli connection modify '<PERFIL_GSM_1>' connection.autoconnect yes
+```
+
+## 8. Estado pendiente: restaurar MBIM y desbloquear la radio FCC
+
+### 8.1. Lo que ya está demostrado
+
+- El hardware es una Quectel EM061K-GL auténtica y QMI funciona cuando `qmi_wwan` hereda la configuración DTR adecuada.
+- ModemManager reconoce fabricante, modelo, firmware, IMEI, SIM, modos y bandas.
+- El puerto WDM actual sólo responde a QMI. `mbimcli` no consigue completar ni siquiera `MBIM_OPEN`.
+- El módem informa `low-power` y `HW restricted: no`. Rechaza tanto `online` como `offline` con QMI error 47.
+- NetworkManager informa `WWAN-HW: enabled` y `WWAN: enabled`; `rfkill` no muestra un bloqueo WWAN. No es un modo avión del sistema operativo.
+- El PIN2 se verificó correctamente mediante QMI UIM y quedó `enabled-verified` durante esa sesión, pero la radio continuó en bajo consumo. La verificación es temporal y puede volver a ser necesaria después de reiniciar la SIM o el módem.
+- Tener línea activa elimina una posible causa posterior de falta de servicio de red o datos, pero no explica el rechazo local de `Set Operating Mode`, que ocurre antes de establecer una conexión con el operador.
+- El comando QMI DMS estándar de autenticación FCC no está implementado por este firmware.
+- La composición sólo publica las interfaces USB `RmNet` y `GPS`; no expone un puerto AT funcional ni los descriptores MBIM.
+
+La evidencia apunta a que hace falta restaurar MBIM y ejecutar el desbloqueo FCC/DPR específico de Lenovo. La guía de PIN2, FDN y `AT+CFUN=1` del caso A no puede aplicarse mientras los comandos de Quectel no puedan transportarse sobre MBIM.
+
+### 8.2. Pruebas realizadas y resultados
+
+| Prueba | Resultado | Conclusión |
+|---|---|---|
+| QMI DMS `--dms-get-model` | Devuelve `EM061K-GL` | El transporte QMI funciona. |
+| QMI DMS `--dms-get-operating-mode` | `low-power`, `HW restricted: no` | La radio está en bajo consumo, no restringida por un interruptor físico. |
+| QMI DMS `online` y `offline` | `UnknownError (47)` | El firmware rechaza las transiciones de modo. |
+| QMI DMS `--dms-set-fcc-authentication` | `WmsInvalidMessageId (57)` | No implementa el desbloqueo FCC estándar. |
+| QMI UIM moderno | Consulta y verificación de PIN2 correctas | La SIM y el PIN2 son accesibles, pero no encienden la radio. |
+| Operaciones DMS UIM antiguas | `NotSupported (94)` | Para esta tarjeta se debe usar el servicio UIM moderno. |
+| MBIM `--query-device-caps` | Timeout durante `MBIM_OPEN` | El puerto WDM actual no transporta MBIM. |
+| QMI ATR con `AT+QCFG="usbnet"` | `InvalidServiceType (31)` | Este firmware no publica el servicio ATR. |
+| QMI GAS `--gas-dms-get-usb-composition` | `InvalidServiceType (31)` | No existe el servicio GAS. |
+| Sierra DMS `--dms-swi-get-usb-composition` | `WmsInvalidMessageId (57)` | No implementa el comando de composición de Sierra. |
+| `--dms-get-supported-messages` | `NotSupported (94)` | El módem tampoco enumera por esta vía sus mensajes DMS. |
+| Preferencia de firmware y modo de descarga DMS | `WmsInvalidMessageId (57)` | Esas extensiones no ofrecen una recuperación segura. |
+| Asociación temporal con el controlador `option` | Crea `/dev/ttyUSB0`, pero no devuelve ningún byte a `AT` ni `ATI` | La interfaz RmNet no es un puerto AT utilizable; GPS carece de endpoints de datos. |
+| QMI CTL `Get Version Info` | Timeout después de un `Sync` correcto | No sirve como prueba única de salud; otras peticiones DMS sí responden. |
+| QMI CTL `Get Version Info` por MI_02 | Éxito; anuncia 28 servicios | MI_02 es un transporte QMUX real aunque solo tenga un endpoint de interrupción. |
+| QMI DMS `Get Operating Mode` por MI_02 | `low-power` | Ambos transportes observan el mismo estado interno. |
+| Único QMI DMS `Set Operating Mode=online` por MI_02 | `UnknownError (47)`; después sigue en `low-power` | Cambiar de transporte no evita la restricción del firmware; no se debe repetir. |
+| QMI AT `Get Supported Messages` por MI_02 | `InvalidQmiCommand (71)` | La presencia del servicio `0x08` no proporciona un ejecutor AT arbitrario. |
+| `AT<CR>` encapsulado directamente por MI_02 | Timeout, sin reintento | MI_02 no acepta AT directo. |
+| `MBIM_OPEN` por MI_02 | Timeout, sin enviar ningún comando de servicio | MI_02 tampoco transporta MBIM. |
+
+### 8.2.1. Segundo transporte QMUX descubierto en MI_02
+
+La interfaz MI_02 publica únicamente el endpoint de interrupción `0x82`, pero acepta las solicitudes CDC estándar `SEND_ENCAPSULATED_COMMAND` y `GET_ENCAPSULATED_RESPONSE` por el endpoint de control USB. De este modo se pudo hablar QMUX/QMI sin depender de MI_00 ni de `qmi_wwan`.
+
+Se realizaron pruebas separadas, con clientes QMI temporales que siempre se liberaron al terminar:
+
+- CTL `Get Version Info` confirmó 28 servicios QMI.
+- DMS `Get Operating Mode` confirmó `low-power`.
+- Se envió una sola vez DMS `Set Operating Mode=online`, únicamente después de comprobar el estado anterior. El módem devolvió error QMI 47 y siguió en `low-power` dos segundos después.
+- El servicio QMI AT no aceptó `Get Supported Messages` y no se usó para registrar ni interceptar comandos.
+- Un `AT<CR>` directo y un `MBIM_OPEN`, ambos de solo diagnóstico, agotaron su tiempo de espera sin respuesta y no se repitieron.
+
+Las utilidades y sus resultados están en `RecursosWWAN/`:
+
+- `consultar-qmux-mi02` y `resultado-qmux-mi02.txt`.
+- `consultar-qmi-dms-mi02` y `resultado-qmi-dms-mi02.txt`.
+- `activar-online-qmi-dms-mi02` y `resultado-activar-online-qmi-dms-mi02.txt`.
+- `consultar-mensajes-qmi-at-mi02` y `resultado-mensajes-qmi-at-mi02.txt`.
+- `consultar-at-encapsulado-mi02` y `resultado-at-encapsulado-mi02.txt`.
+- `consultar-transporte-mbim-mi02` y `resultado-transporte-mbim-mi02.txt`.
+
+El único cambio de estado de esta serie fue el intento estándar y volátil de pasar a `online`. No hubo reintentos, reinicios, cambios de composición, escrituras NVM ni operaciones de firmware.
+
+Por tanto, no se encontró un camino QMI, MBIM ni serie disponible en la composición actual para enviar de forma segura:
+
+```text
+AT+QCFG="usbnet",2
+```
+
+La revisión completa de las opciones de la versión instalada de `qmicli` tampoco mostró una operación de composición específica de Quectel: sólo aparecen las extensiones ya probadas de Sierra y GAS, que este firmware rechaza.
+
+No se ejecutaron un restablecimiento de fábrica ni un flasheo: son operaciones destructivas y no existe evidencia de que un restablecimiento DMS corrija esta composición persistente.
+
+### 8.3. Desbloqueo FCC oficial de Lenovo
+
+Lenovo incluye expresamente la combinación **ThinkPad L14 Gen 6 AMD + Quectel EM061K** en su proyecto oficial `lenovo-wwan-unlock`. Para la EM061K exige kernel 6.5 o posterior y ModemManager 1.22 o posterior; este sistema cumple ambos requisitos. Lenovo indica además que el desbloqueo está habilitado para SIM que no sean de Estados Unidos.
+
+La inspección local del repositorio oficial, en el commit `2d0bc9e8b2b80a75ac7f122440f9bca9db22f98c` del 9 de junio de 2026, confirmó que para `2c7c:6008` ModemManager debe invocar `/opt/fcc_lenovo/DPR_Fcc_unlock_service`. La rama de la EM061K carga `/opt/fcc_lenovo/lib/libmbimtools.so`; por eso el helper oficial necesita que el módem vuelva a exponer MBIM y no puede desbloquear la radio a través del puerto QMI actual.
+
+El binario conserva símbolos de depuración y permite verificar su secuencia: consulta una cadena de autorización Lenovo en SMBIOS, consulta el estado de radio mediante el servicio MBIM Quectel, envía `SET` con CID `1` y valor `on` si está bloqueado, y vuelve a consultar. No existe una ruta alternativa QMI en ese helper. La UUID empleada por la biblioteca de esta versión es `11223344-5566-7788-99aa-bbccddeeff11`.
+
+Se probó temporalmente un SMBIOS Lenovo en la VM de Windows para descartar que la ausencia de identidad del equipo fuese el único bloqueo. No cambió el resultado porque el transporte MBIM seguía ausente. Las nueve anulaciones se eliminaron después y la VM volvió a su SMBIOS predeterminado de VirtualBox; el informe está en `RecursosWWAN/resultado-restaurar-smbios-virtualbox.txt`.
+
+No se instaló todavía porque:
+
+- El instalador oficial sólo contempla Ubuntu y Fedora; en Debian termina sin copiar los archivos.
+- Ejecutarlo en la composición QMI actual no puede resolver el bloqueo y sólo añadiría otro punto de fallo.
+- El archivo preexistente `/usr/libexec/fcc-unlock/Quectel_EM061KGL` no es un helper válido: es un archivo de 14 bytes que contiene `404: Not Found` y no pertenece a ningún paquete de Debian.
+
+Una vez recuperado MBIM, habrá que adaptar cuidadosamente el paquete oficial a Debian, sustituir ese archivo inválido y verificar las rutas de ModemManager y `/opt/fcc_lenovo` antes de volver a habilitar la autoconexión.
+
+### 8.4. QSwitchPortTool oficial: obtenido, validado y analizado
+
+Se descargó el paquete oficial usando una sesión autenticada de Quectel y sus archivos se conservaron en:
+
+```text
+<DIRECTORIO_DRIVERS_WINDOWS>/WWAN/QSwitchPortTool_V1.3_EN/
+```
+
+La carpeta contiene `QSwitchPortTool_x64.exe`, con SHA-256 `42632fe8c88be4ad476bf6b04c65aa7cac2f44419534d71fdda17897c326cc38`, y la guía `Quectel_QSwitchPortTool_User_Guide_V1.0.pdf`. La guía confirma lo siguiente:
+
+- Es una herramienta para Windows.
+- La EM061K figura expresamente entre los modelos compatibles.
+- Ofrece los modos `MBIM Only`, `MBIM + GPS` y `All Port`.
+- La función extendida necesita valores `CID (HEX)` y `Data (HEX)` proporcionados por soporte de Quectel.
+
+El programa se ejecutó una vez en la máquina virtual con Windows 11, con los controladores Lenovo/Quectel y RmNet instalados. Falló con `0x80070032` al no poder abrir el servicio MBN propietario: la composición actual no expone MBIM. La inspección estática de `QSwitchPortTool_x64.exe` confirmó que abre una sesión **Windows MBN Device Services** contra la UUID propietaria de Quectel `{6427015F-579D-48F5-8C54-F43ED1E76F83}`. No contiene una ruta QMI, WinUSB ni libusb directa. Por tanto, cambiar de controlador, repetir la prueba en Windows o usar Wine no crea el canal MBN/MBIM ausente.
+
+QSwitch sigue siendo útil cuando exista una interfaz MBN, pero su documentación no afirma que pueda recuperar un dispositivo sin AT, DM ni MBIM. Tampoco se debe introducir un `CID/Data` inventado.
+
+### 8.5. Rutas pendientes, por orden de seguridad
+
+1. Enviar a Quectel la solicitud detallada de `RecursosWWAN/SolicitudRecuperacionQuectel.md`. El paquete `RecursosWWAN/AdjuntosSolicitudQuectel-EM061K-GL.zip` ya contiene esa solicitud y los seis resultados técnicos (hash privado omitido en la copia distribuible). Se pide expresamente el mensaje QMI/QMUX propietario que pueda enviarse por MI_02 o, si no existe, el procedimiento oficial de entrada en EDL.
+2. Si la recuperación exige EDL, obtener antes de actuar el diagrama exacto del punto de prueba, el nivel eléctrico, la secuencia de alimentación, la herramienta oficial y el paquete Lenovo firmado. El diseño público de la EM061K sólo documenta USB en el conector M.2, no un UART ni un pin `USB_BOOT`; el esquema con puntos de prueba no es público. No se debe puentear ningún punto desconocido.
+3. Ejecutar únicamente el procedimiento que confirme Quectel. El paquete Lenovo contiene firmware OEM firmado `EM061KGLAAR01A02M2G_01.017`, mientras que la tarjeta ejecuta `_01.015`, pero el actualizador normal no puede usarlo hasta recuperar MBIM o un puerto de diagnóstico/descarga.
+
+La inspección del paquete de Windows confirmó que `qusbccgp.inf` sólo delega en el controlador compuesto estándar de Windows; no contiene una operación para cambiar `usbnet`. Los controladores esperan puertos adicionales de diagnóstico, NMEA y AT en las interfaces MI_03, MI_04 y MI_05, pero la composición averiada sólo publica las interfaces 0 y 2. El actualizador intenta trabajar mediante MBIM o un puerto de diagnóstico; ninguno está disponible ahora. Por eso instalar sólo ese paquete no garantiza la recuperación. Forzar el modo Firehose/EDL sin un procedimiento específico podría dejar el módem inutilizable y no se ha intentado.
+
+La versión completa y actualizada del texto propuesto para soporte, con los resultados de MI_02 y la lista segura de adjuntos, está en `RecursosWWAN/SolicitudRecuperacionQuectel.md`. Debe utilizarse ese archivo como fuente única para no enviar una versión abreviada o desactualizada.
+
+## 9. Recuperación automática instalada
+
+El alta escrita en `qmi_wwan/new_id` sigue siendo volátil, pero ya se instaló una automatización local que la reconstruye en cada arranque mientras la tarjeta continúe en RmNet.
+
+Archivos fuente conservados junto a esta guía:
+
+- `RecursosWWAN/lenovo-em061k-qmi-rescue`
+- `RecursosWWAN/lenovo-em061k-qmi-rescue.service`
+- `RecursosWWAN/99-lenovo-em061k-qmi-rescue.rules`
+
+Archivos instalados en el sistema:
+
+- `/usr/local/sbin/lenovo-em061k-qmi-rescue`
+- `/etc/systemd/system/lenovo-em061k-qmi-rescue.service`
+- `/etc/udev/rules.d/99-lenovo-em061k-qmi-rescue.rules`
+
+### 9.1. Funcionamiento y seguridad del servicio
+
+1. La regla udev reconoce exclusivamente el dispositivo USB `2c7c:6008` y solicita la unidad systemd.
+2. La unidad está habilitada en el arranque y se ordena antes de ModemManager.
+3. El script busca una interfaz llamada exactamente `RmNet` dentro de ese dispositivo, carga `qmi_wwan` y añade `2c7c 6008 ff 2c7c 0121`.
+4. Si la tarjeta ya ha vuelto a MBIM o un kernel futuro ya ha asociado correctamente la interfaz, el script termina sin hacer cambios.
+
+Se probó el servicio desde un estado sin asociación y también después de retirar el ID dinámico, simulando lo que pierde un reinicio. En ambos casos volvió a crear `/dev/cdc-wdm1`, `wwan0` y un transporte QMI funcional.
+
+### 9.2. Reinstalar o actualizar la automatización
+
+Desde la carpeta de este proyecto:
+
+```bash
+sudo install -m 0755 \
+  RecursosWWAN/lenovo-em061k-qmi-rescue \
+  /usr/local/sbin/lenovo-em061k-qmi-rescue
+sudo install -m 0644 \
+  RecursosWWAN/lenovo-em061k-qmi-rescue.service \
+  /etc/systemd/system/lenovo-em061k-qmi-rescue.service
+sudo install -m 0644 \
+  RecursosWWAN/99-lenovo-em061k-qmi-rescue.rules \
+  /etc/udev/rules.d/99-lenovo-em061k-qmi-rescue.rules
+sudo systemctl daemon-reload
+sudo udevadm control --reload-rules
+sudo systemctl enable --now lenovo-em061k-qmi-rescue.service
+```
+
+Comprobación posterior:
+
+```bash
+systemctl is-enabled lenovo-em061k-qmi-rescue.service
+systemctl status lenovo-em061k-qmi-rescue.service --no-pager
+sudo journalctl -u lenovo-em061k-qmi-rescue.service -b --no-pager
+ls -l /dev/cdc-wdm*
+ip -brief link show wwan0
+mmcli -L
+```
+
+La unidad es de tipo `oneshot`: después de terminar correctamente puede figurar como `inactive (dead)`, lo cual es normal si su ejecución muestra `status=0/SUCCESS`. No es un demonio residente.
+
+### 9.3. Cuando se restaure MBIM
+
+La automatización puede dejarse instalada porque no hace nada si no encuentra `RmNet`. Si se prefiere retirarla después de verificar varios arranques correctos con `cdc_mbim`:
+
+```bash
+sudo systemctl disable --now lenovo-em061k-qmi-rescue.service
+sudo rm /etc/udev/rules.d/99-lenovo-em061k-qmi-rescue.rules
+sudo rm /etc/systemd/system/lenovo-em061k-qmi-rescue.service
+sudo rm /usr/local/sbin/lenovo-em061k-qmi-rescue
+sudo systemctl daemon-reload
+sudo udevadm control --reload-rules
+```
+
+La solución definitiva sigue siendo devolver el módem a MBIM. Entonces el kernel deberá usar `cdc_mbim` automáticamente, el helper FCC de Lenovo podrá comunicarse con la tarjeta y ya no será necesario añadir `2c7c:6008` a `qmi_wwan`.
+
+## 10. Resumen operativo
+
+### 10.1. Procedimiento MBIM efectivo en el incidente anterior
+
+1. Confirmar que el módem está en `usbnet=2`, que expone MBIM y que está asociado con `cdc_mbim`. Si está en `usbnet=0`, restaurar primero la composición siguiendo la sección 4.2 y volver a identificar el dispositivo USB.
+2. Consultar PIN e intentos restantes.
+3. Introducir PIN2 sin guardarlo en el historial.
+4. Desactivar FDN mediante el comando Quectel sobre MBIM.
+5. Comprobar `+CLCK: 0`.
+6. Ejecutar `AT+CFUN=1`.
+7. Reiniciar ModemManager y reconectar únicamente el perfil GSM correspondiente a la SIM.
+
+### 10.2. Rescate RmNet/QMI verificado en el incidente nuevo
+
+1. En este equipo, dejar que `lenovo-em061k-qmi-rescue.service` recupere automáticamente la interfaz al arrancar.
+2. Si se trabaja en otro sistema, confirmar `2c7c:6008`, localizar `RmNet`, detener ModemManager y aplicar manualmente el ID `2c7c 6008 ff 2c7c 0121`.
+3. Verificar `/dev/cdc-wdmX`, `wwan0` y QMI con `--dms-get-model`.
+4. Iniciar ModemManager, esperar al menos doce segundos y volver a consultar.
+5. Usar QMI UIM moderno, no las opciones DMS antiguas, si realmente hace falta consultar o verificar PIN2.
+6. Mantener desactivada la autoconexión GSM mientras la radio siga en `low`.
+
+### 10.3. Próximo paso necesario
+
+No hace falta repetir comprobaciones comerciales de línea, la verificación de PIN2, el cambio de controladores, QSwitch ni los intentos QMI de cambio de modo. También se ha descartado que MI_02 transporte AT o MBIM: sólo acepta QMUX y rechaza el único intento controlado de pasar a `online`. El siguiente avance necesita que Quectel proporcione el mensaje QMI/QMUX propietario para restaurar la composición o su procedimiento oficial de EDL. Después de recuperar `usbnet=2`/MBIM se podrá ejecutar el helper FCC oficial de Lenovo, encender la radio y verificar el registro y los datos móviles.
+
+## 11. Referencias
+
+- [Lenovo: FCC and DPR unlock for Lenovo PCs](https://github.com/lenovo/lenovo-wwan-unlock)
+- [Lenovo: guía oficial de habilitación WWAN en Linux](https://download.lenovo.com/pccbbs/mobiles_pdf/wwan-enablement-on-Linux.pdf)
+- [ModemManager: procedimiento de desbloqueo FCC](https://modemmanager.org/docs/modemmanager/fcc-unlock/)
+- [Quectel EM061K-GL: documentación y QSwitchPortTool](https://www.quectel.com/product/lte-a-em061k-gl/)
+- [Quectel: manual de comandos AT de la familia EG06xK/Ex120K/EM06xK](https://forums.quectel.com/uploads/short-url/zwVbq0bdsIXR1qTexLq478k8enT.pdf)
+- [Quectel: guía de llamada de datos MBIM mediante USB](https://www.quectel.com/content/uploads/2024/02/Quectel_EP06EG06EM06_Series_Data_Call_Application_Note_V1.0.pdf)
+- [Quectel: soporte técnico](https://www.quectel.com/tech-support/)
+- [Quectel: equivalencia de `usbnet=0` y `usbnet=2`](https://forums.quectel.com/t/how-to-handle-em061k-when-on-s3-sleep-calls/50178)
+- [Quectel: caso de bloqueo después de usar `AT+QCFG="usbnet",0`](https://forums.quectel.com/t/firmware-request-em061k-gl/54571)
+- [Quectel: solicitud de procedimiento oficial de recuperación y firmware](https://forums.quectel.com/t/em061k-gl-firmware-official-flashing-instructions/53399)
+- [Lenovo: controlador oficial EM061K-GL para Windows 11](https://support.lenovo.com/es/es/downloads/ds576118)

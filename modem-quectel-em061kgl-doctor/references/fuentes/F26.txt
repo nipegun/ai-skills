@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Desensamblado offline ARM; no carga ni ejecuta código del firmware."""
+import argparse
+from bisect import bisect_right
+from pathlib import Path
+import struct
+
+from capstone import Cs, CS_ARCH_ARM, CS_MODE_ARM, CS_MODE_THUMB, CS_GRP_CALL, CS_GRP_JUMP
+from capstone.arm import ARM_OP_IMM, ARM_OP_MEM, ARM_REG_PC
+from elftools.elf.elffile import ELFFile
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("elf", type=Path)
+    parser.add_argument("simbolos", nargs="+",
+                        help="Nombres de símbolos o rangos virtuales INICIO:FIN, por ejemplo 0x100:0x180")
+    parser.add_argument("--thumb", action="store_true")
+    parser.add_argument("--referencias", action="store_true",
+                        help="Buscar ramas ARM directas y palabras literales; no cubre saltos indirectos")
+    parser.add_argument("--salida", type=Path)
+    args = parser.parse_args()
+    with args.elf.open("rb") as entrada:
+        elf = ELFFile(entrada)
+        if elf["e_machine"] != "EM_ARM" or not elf.little_endian:
+            raise SystemExit("Sólo ELF ARM little-endian")
+        es_pie = elf["e_type"] == "ET_DYN"
+        secciones = [(int(s["sh_addr"]), s.data()) for s in elf.iter_sections()
+                     if int(s["sh_flags"]) & 2 and s["sh_type"] != "SHT_NOBITS"]
+        simbolos = {}
+        por_direccion = {}
+        funciones = []
+        for tabla_nombre in (".dynsym", ".symtab"):
+            tabla = elf.get_section_by_name(tabla_nombre)
+            if tabla is None:
+                continue
+            for s in tabla.iter_symbols():
+                direccion = int(s["st_value"])
+                if not direccion or not s.name:
+                    continue
+                simbolos[s.name] = (direccion, int(s["st_size"]))
+                por_direccion.setdefault(direccion & ~1, s.name)
+                if s["st_info"]["type"] == "STT_FUNC":
+                    funciones.append(direccion & ~1)
+        # Sólo el formato PLT ARM clásico: cabecera de 20 bytes y slots de 12.
+        plt = elf.get_section_by_name(".plt")
+        relocaciones = elf.get_section_by_name(".rel.plt")
+        if plt is not None and relocaciones is not None:
+            entradas = list(relocaciones.iter_relocations())
+            if plt["sh_size"] == 20 + 12 * len(entradas):
+                dinamicos = elf.get_section(relocaciones["sh_link"])
+                for i, relocacion in enumerate(entradas):
+                    if relocacion["r_info_type"] != 22:  # R_ARM_JUMP_SLOT
+                        continue
+                    destino = int(plt["sh_addr"]) + 20 + i * 12
+                    importado = dinamicos.get_symbol(relocacion["r_info_sym"]).name
+                    por_direccion[destino] = importado + "@plt"
+
+    funciones = sorted(set(funciones))
+    direcciones = sorted(por_direccion)
+
+    def leer(direccion, longitud):
+        for base, datos in secciones:
+            inicio = direccion - base
+            if 0 <= inicio and inicio + longitud <= len(datos):
+                return datos[inicio:inicio + longitud]
+        return b""
+
+    def describir(direccion):
+        nombre = por_direccion.get(direccion & ~1)
+        if nombre:
+            return nombre
+        datos = leer(direccion, 80).split(b"\0", 1)[0]
+        if len(datos) >= 5 and all(c in (9, 10, 13) or 32 <= c < 127 for c in datos):
+            return repr(datos.decode("ascii"))
+        return ""
+
+    salida = []
+    if args.referencias:
+        objetivos = {simbolos[n][0] & ~1: n for n in args.simbolos}
+        for base, datos in secciones:
+            for offset in range(0, len(datos) - 3, 4):
+                palabra = struct.unpack_from("<I", datos, offset)[0]
+                posicion = base + offset
+                if palabra & ~1 in objetivos:
+                    indice = bisect_right(direcciones, posicion) - 1
+                    contenedor = por_direccion[direcciones[indice]] if indice >= 0 else "?"
+                    salida.append(f"literal 0x{posicion:08x} -> {objetivos[palabra & ~1]} ({contenedor})")
+                if ((palabra >> 25) & 7) == 5 and palabra >> 28 != 15:
+                    desplazamiento = palabra & 0xffffff
+                    if desplazamiento & 0x800000:
+                        desplazamiento -= 0x1000000
+                    destino = (posicion + 8 + (desplazamiento << 2)) & 0xffffffff
+                    if destino in objetivos:
+                        indice = bisect_right(funciones, posicion) - 1
+                        contenedor = por_direccion[funciones[indice]] if indice >= 0 else "?"
+                        salida.append(f"rama 0x{posicion:08x} -> {objetivos[destino]} ({contenedor})")
+        texto = "\n".join(salida) + "\n"
+        if args.salida:
+            args.salida.write_text(texto, encoding="utf-8")
+            print(f"Referencias guardadas: {args.salida}")
+        else:
+            print(texto, end="")
+        return
+    for nombre in args.simbolos:
+        if ":" in nombre:
+            try:
+                inicio_texto, fin_texto = nombre.split(":", 1)
+                inicio = int(inicio_texto, 0)
+                longitud = int(fin_texto, 0) - inicio
+            except ValueError:
+                raise SystemExit(f"Rango inválido: {nombre}")
+            if inicio < 0 or longitud <= 0:
+                raise SystemExit(f"Rango inválido: {nombre}")
+            valor = inicio
+        elif nombre not in simbolos:
+            raise SystemExit(f"Símbolo ausente: {nombre}")
+        else:
+            valor, longitud = simbolos[nombre]
+        inicio = valor & ~1
+        thumb = args.thumb or bool(valor & 1)
+        if not longitud:
+            indice = bisect_right(funciones, inicio)
+            if indice == len(funciones):
+                raise SystemExit(f"No se conoce el final de {nombre}")
+            longitud = funciones[indice] - inicio
+        codigo = leer(inicio, longitud)
+        if len(codigo) != longitud:
+            raise SystemExit(f"Rango no respaldado por el ELF: {nombre}")
+        salida.append(f"\n{nombre} @ 0x{inicio:08x}, {longitud} bytes, {'Thumb' if thumb else 'ARM'}")
+        desensamblador = Cs(CS_ARCH_ARM, CS_MODE_THUMB if thumb else CS_MODE_ARM)
+        desensamblador.detail = True
+        for insn in desensamblador.disasm(codigo, inicio):
+            notas = []
+            for operando in insn.operands:
+                if operando.type == ARM_OP_IMM and (insn.group(CS_GRP_CALL) or insn.group(CS_GRP_JUMP)):
+                    destino = operando.imm & 0xffffffff
+                    texto = describir(destino)
+                    if texto:
+                        notas.append(texto)
+                if insn.mnemonic.startswith("ldr") and operando.type == ARM_OP_MEM and operando.mem.base == ARM_REG_PC:
+                    pc = ((insn.address + 4) & ~3) if thumb else insn.address + 8
+                    literal = pc + operando.mem.disp
+                    datos = leer(literal, 4)
+                    if datos:
+                        dato = struct.unpack("<I", datos)[0]
+                        descripcion = "" if es_pie else describir(dato)
+                        notas.append(f"[0x{literal:08x}]=0x{dato:08x} {descripcion}".rstrip())
+            comentario = " ; " + " | ".join(notas) if notas else ""
+            salida.append(f"{insn.address:08x}  {insn.bytes.hex():<10} {insn.mnemonic:<9} {insn.op_str}{comentario}")
+    texto = "\n".join(salida) + "\n"
+    if args.salida:
+        args.salida.write_text(texto, encoding="utf-8")
+        print(f"Desensamblado guardado: {args.salida}")
+    else:
+        print(texto, end="")
+
+
+if __name__ == "__main__":
+    main()

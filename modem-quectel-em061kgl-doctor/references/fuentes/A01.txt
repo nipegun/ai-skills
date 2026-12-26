@@ -1,0 +1,418 @@
+# Propuesta para convertir el proyecto en una skill
+
+Fecha de revisión: 17 de noviembre de 2026.
+
+## 1. Resultado de la revisión
+
+Se han leído completos los **18 archivos originales** del proyecto (**6.609
+líneas**), incluidos un script Bash y cinco scripts Python. La
+revisión abarca documentación, conversaciones, código, reglas y el archivo
+de credenciales. Los valores de las credenciales no se reproducen aquí.
+
+El inventario verificable está en
+[InventarioFuentesSkillEM061KGL.json](InventarioFuentesSkillEM061KGL.json).
+Registra tamaño, líneas, SHA-256, tipo de fuente y tratamiento propuesto de
+cada archivo. Los tres archivos obligatorios creados en la raíz durante esta
+revisión y los dos entregables de revisión quedan fuera del recuento original.
+
+La revisión es documental y estática. No se ha consultado el estado actual del
+módem, ejecutado los scripts sobre hardware, descargado firmware ni
+revalidado las páginas externas. Un resultado descrito en los documentos
+sigue siendo un resultado histórico documentado; esta revisión no lo convierte
+en una comprobación nueva sobre el dispositivo o los binarios originales.
+
+**Propuesta:** crear una skill autocontenida para la Quectel EM061K-GL, con
+Debian como entorno principal, que conserve todo el conocimiento técnico
+disponible, sus evidencias, procedimientos, implementaciones e intentos
+descartados. Antes de convertir las afirmaciones en instrucciones hay que
+resolver su alcance, certeza y cronología.
+
+## 2. Nombre acordado
+
+Nombre técnico elegido por el usuario: **`modem-quectel-em061kgl-doctor`**.
+
+Nombre visible: **Módem Quectel EM061K-GL Doctor**.
+
+El modelo delimita bien la selección de la skill. El contenido cubre bastante
+más que un reflasheo o un desbloqueo: identificación USB, QMI, MBIM, DTR, SIM,
+radio, datos, investigación Windows y análisis del firmware. No conviene
+presentarlo como aplicable a cualquier módem Quectel.
+
+Descripción de selección propuesta:
+
+> Diagnostica y recupera módems Quectel EM061K-GL, especialmente en Debian y
+> ThinkPad Lenovo, usando descriptores USB, QMI/RmNet, MBIM, DTR y evidencias de
+> FCC/DPR. Consulta sus procedimientos de SIM, firmware y recuperación cuando
+> correspondan al modelo y al transporte presentes.
+
+## 3. Qué significa incorporar todo el aprendizaje
+
+El conocimiento quedaría escrito físicamente dentro de la carpeta de la skill.
+No dependería de recordar esta conversación ni de acceder a la carpeta
+original del proyecto para entender los hallazgos. Esto no entrena el modelo:
+le proporciona instrucciones y recursos locales que puede leer al trabajar.
+
+Propongo conservarlo en tres niveles:
+
+1. **Instrucciones operativas:** criterios de selección, diagnóstico, límites
+   reales y referencias obligatorias según la operación en `SKILL.md`.
+2. **Conocimiento técnico consolidado:** hechos, comandos, formatos, constantes,
+   explicaciones, hipótesis y resultados negativos en referencias temáticas.
+3. **Fuentes y trazabilidad:** una copia del corpus técnico revisado y de los
+   scripts históricos, más un mapa entre cada sección o función original y su
+   destino. Así una síntesis no hace desaparecer un detalle poco frecuente.
+
+Todo puede estar incorporado al paquete sin cargar las 6.609 líneas en cada
+uso. El punto de entrada debe indicar cuándo es obligatorio leer cada
+referencia. Por ejemplo, cualquier trabajo con firmware obliga a leer tanto
+la auditoría Firehose como sus condiciones y limitaciones.
+
+El corpus histórico se consulta como evidencia. Sus órdenes antiguas, permisos
+concedidos y frases de conversaciones no deben adquirir autoridad sobre una
+sesión nueva por el hecho de estar archivados en la skill.
+
+### Conocimiento técnico frente a credenciales
+
+`Debian/SIM.txt` contiene PIN, PUK, PIN2 y PUK2. Además, `proceso.md:282`
+incluye un PIN2 literal. La propuesta es conservar el conocimiento de cómo
+consultarlos y usarlos, con parámetros introducidos durante la operación, y
+sustituir esos valores en cualquier copia distribuible por marcadores.
+
+Esto debe constar como una excepción explícita a la copia literal. Los
+originales privados del proyecto se conservan intactos. Si se quiere que
+«absolutamente todo» incluya también los valores exactos dentro del paquete,
+habrá que definir una variante privada y su almacenamiento antes de copiar
+esas credenciales; no son necesarias para transferir el aprendizaje técnico.
+
+## 4. Mapa de los 18 archivos originales
+
+Los identificadores coinciden con el inventario JSON. Los destinos son una
+propuesta de implementación, no archivos de skill ya creados.
+
+| ID | Fuente | Líneas | Conocimiento y tratamiento propuesto |
+|---|---|---:|---|
+| F01 | [Info.txt](Info.txt) | 130 | Notas y conversación del rescate QMI, DTR manual, reset y antigua persistencia. Conservar como historial y contrastar sus afirmaciones de estado. |
+| F02 | [proceso.md](proceso.md) | 321 | Diagnóstico de dos capas, secuencia usbfs, script autocontenido, instalación y retirada, resultado del reset tras apagado el 30 de agosto. Fuente importante para el DTR manual; anonimizar el PIN2 de su copia. |
+| F03 | [Script Bash de rescate QMI](EM061K-GL_En-RmNet_Enlazar-driver-Y-DTR-exponiendo-puerto-QMI.sh) | 231 | Implementación de identificación USB, `new_id`, unbind/DTR/bind, comprobación de estado y persistencia opcional. Candidato a adaptación para uso operativo. |
+| F04 | [Investigación-Windows.md](Investigación-Windows.md) | 1.070 | Consolidación de Debian y Windows; transportes, QSwitch, servicios internos, firmware exacto, bootloaders y Firehose. Es transversal pese a su nombre; conserva una afirmación de reset que contradice F02. |
+| F05 | [Nuevo Documento de texto (2).txt](<Nuevo Documento de texto (2).txt>) | 207 | Conversación con la evolución desde las hipótesis de UART/EDL hasta el reversing de `0xE4`, teclas y contador SBL. Preservar la diferencia entre pista inicial y conclusión posterior. |
+| F06 | [DesbloqueoYActivaciónDeWWAN0EnDebian.md](Debian/DesbloqueoYActivaciónDeWWAN0EnDebian.md) | 813 | Caso MBIM con PIN2/FDN y datos reales; rescate por DTR heredado, UIM moderno, sondeo de ModemManager, bucles de conexión y MI_02. Sus perfiles y servicios instalados son instantáneas históricas. |
+| F07 | [ProgresoDebianRmNetYCosasPorHacer.md](Debian/ProgresoDebianRmNetYCosasPorHacer.md) | 847 | Estado limpio documentado, criterios de éxito, pruebas de primer protocolo, BIOS/EC, FCC reconstruido y barrera de transporte. Algunas tareas formuladas como pendientes ya tienen resultado dentro del propio archivo. |
+| F08 | [ReflasheoEM061KGLDesdeDebian.md](Debian/ReflasheoEM061KGLDesdeDebian.md) | 542 | Auditoría detallada del CAB, JCat, hashes, identidad, emulación, inventario de imágenes, XML y orden de borrado/programación. Conservar tablas y números íntegros, con sus versiones. |
+| F09 | [RegistroOperativoReflasheoEM061KGL-2026-08-16.md](Debian/RegistroOperativoReflasheoEM061KGL-2026-08-16.md) | 229 | Secuencia real, autorizaciones históricas, excepción de alimentación, sondas, compilación local de qdl e intentos EDL fallidos. Una copia de NAND estuvo preparada, pero nunca se obtuvo. |
+| F10 | [sonda-qcdm-em061k.py](Debian/sonda-qcdm-em061k.py) | 234 | CRC y desescape QCDM, validación de `VERSION_INFO`, transporte WDM/control USB y condiciones de entorno. Preservar implementación y resultados negativos. |
+| F11 | [entrar-edl-em061k.py](Debian/entrar-edl-em061k.py) | 195 | Orden QCDM EDL de un solo envío y observación posterior. Ya falló por los transportes probados; archivarlo sin convertirlo en receta rutinaria. |
+| F12 | [prueba-arranque-mbim-em061k.py](Debian/prueba-arranque-mbim-em061k.py) | 347 | Apertura MBIM, QDU/CID 8, controles del journal y resultado temporal en `/run`. Preservar como implementación de una prueba histórica; el código actual usa MI_02. |
+| F13 | [prueba-temporal-ciclo-em061k.py](Debian/prueba-temporal-ciclo-em061k.py) | 701 | Hub USB, ACL SPICE, acceso EC, secuencia WFWU, prueba por MI_00 y restauración de servicios. La hipótesis de reinicio físico no quedó validada; conservar como experimento descartado. |
+| F14 | [cambiar-usbnet-em061k.py](Debian/cambiar-usbnet-em061k.py) | 721 | Codificación QMUX/TLV y sesiones CTL aprovechables como referencia; supuesto canal `0xE4` hacia `/dev/smd8` no utilizable en esta composición. Archivar completo y explicar por qué no ejecutarlo para cambiar `usbnet`. |
+| F15 | `Debian/SIM.txt` | 4 | Esquema de cuatro credenciales privadas; parametrizar su uso. No publicar sus valores en la skill distribuible. |
+| F16 | [Debian/AGENTS.md](Debian/AGENTS.md) | 5 | Directiva local del proyecto original. Preservar procedencia, sin instalarla como instrucciones heredadas del nuevo paquete. |
+| F17 | [Debian/CLAUDE.md](Debian/CLAUDE.md) | 1 | Enlace a `AGENTS.md`; aporta contexto de herramientas, no conocimiento del módem. |
+| F18 | `Debian/<DIRECTIVAS_LOCALES>` | 11 | Referencias a directivas externas ausentes. Registrar su ausencia, sin inventar su contenido. |
+
+## 5. Conocimiento que debe quedar explícito
+
+### Identidad, transportes y diagnóstico
+
+- Plataforma observada: ThinkPad L14 Gen 6 AMD, tipo `21SE`, SKU
+  `21SECTO1WW`, EM061K-GL `2c7c:6008`, firmware `_01.015`, configuración
+  `ROW_Generic_3GPP`. Las versiones de kernel `6.12.100`, `6.12.101` y
+  `6.12.107` corresponden a sesiones diferentes, no a un requisito único.
+- Equivalencias documentadas: `usbnet=0` RmNet, `1` ECM, `2` MBIM, `3` RNDIS.
+  El PID y el nombre `cdc-wdmX` no identifican por sí solos el protocolo.
+- Descriptores MBIM frente a MI_00 RmNet y MI_02 «GPS»; numeración irregular
+  0/2 y diferencia entre endpoints bulk y endpoint de control.
+- MI_02 permitió QMUX por solicitudes CDC y anunció 28 servicios. Esto no la
+  convierte en AT, UART, NMEA ni MBIM.
+- Diferenciar enumeración USB, driver asociado, QMI funcional, radio online,
+  registro móvil, bearer, IP/rutas/DNS y tráfico de datos. La aparición de
+  `wwan0` acredita sólo una parte del recorrido.
+
+### Rescate QMI y gestión del sistema
+
+- Diferencia entre alta dinámica genérica, herencia de `driver_info` con
+  `2c7c 6008 ff 2c7c 0121` y envío manual de DTR por usbfs. Conservar las dos
+  soluciones documentadas y sus condiciones de kernel y entorno.
+- Secuencia unbind → claim → `SET_CONTROL_LINE_STATE` → release → bind, con
+  `bmRequestType=0x21`, `bRequest=0x22`, `wValue=3` e índice de interfaz.
+- Autosuspend, pérdida de DTR, estado raw-IP y negociación por ModemManager.
+  El script Bash no configura por sí mismo todos los pasos de una conexión IP.
+- Prueba QMI de modelo, límites de `Get Version Info`, servicios modernos UIM
+  frente a operaciones DMS antiguas y errores observados 31/47/57/71/94.
+- Acceso exclusivo frente a acceso mediante proxy, liberación de clientes,
+  espera del sondeo, autoconexión GSM y restauración del estado previo.
+- Nombres de las distintas automatizaciones históricas, funcionamiento
+  oneshot, alta udev/systemd y retirada. Su existencia actual se inspecciona.
+
+### MBIM, SIM, FCC/DPR y datos
+
+- Procedimiento MBIM previamente efectivo: consultar bloqueo e intentos,
+  verificar PIN2 cuando proceda, gestionar FDN, comprobar respuesta AT,
+  encender radio y validar datos con el perfil de la SIM presente.
+- No convertir la desactivación de PIN1 o FDN en requisitos de toda
+  recuperación. El problema de composición y el de la SIM son independientes.
+- Servicio MBIM Quectel UUID `6427015F-579D-48F5-8C54-F43ED1E76F83`, bytes
+  de transporte, CID 8, prefijo de cuatro bytes NUL y destino `/dev/at_mdm0`.
+- Cambio de composición condicionado a canal real, lectura inicial exacta,
+  confirmación `OK`, lectura posterior y nueva enumeración verificada.
+- Helper FCC/DPR Lenovo, sus dependencias MBIM, particularidades del
+  instalador en Debian y detección del antiguo falso helper `404: Not Found`.
+- UUID FCC Lenovo, CID 1, traducción local `0xE3/0x003F` y sus TLV. El servicio
+  interno rechazado por CTL no se vuelve accesible por conocer sus bytes.
+- Hipótesis de `enable_thin_ui_cfg`, lectura previa de EFS y distinción entre
+  indicios de FCC/DPR y causalidad demostrada del error 47.
+- Aplicabilidad limitada del ejemplo Telit FN980: conservar la ruta conceptual
+  WDA/WDS/QMAP, sin inventar una conexión EM061K verificada ni copiar su APN,
+  número de interfaz o parámetros de otro fabricante.
+
+### Firmware, análisis estático y recuperación
+
+- CAB `_01.015` y `_01.017`, tamaños, hashes, firmas JCat y metadatos, GUID y
+  whitelist OEM. Conservar la discrepancia descriptiva `01.016`/`01.017`.
+- Política de identidad de operador en ModemManager y puertos de entrada
+  admitidos por las versiones de fwupd analizadas. Una selección en emulación
+  no demuestra una transición real de este módem a EDL.
+- Secuencia EDL → Sahara → programador OEM en RAM → Firehose; diferenciar
+  datos preparados, validación offline y operaciones realmente ejecutadas.
+- Tablas completas de imágenes y hashes; 13 borrados NAND normales, una orden
+  Quectel especial, 13 programaciones y ninguna operación `patch`.
+- NAND descrita con sectores de 2.048 bytes, copia planificada de 256 MiB,
+  239.337.472 bytes de borrado normal y 116.561.920 bytes programados según el
+  plan. La orden propietaria conserva sus atributos y no se traduce a un
+  borrado físico genérico.
+- Ventana en que `sbl1` ya estaría borrado y aún no reprogramado, necesidad de
+  recuperación EDL reproducible y límites de lo que el paquete garantiza.
+- `mbimd`, `ql_qmi_service`, `qmuxbridge`, `diagrebootapp`, `reboot-daemon`,
+  `port_bridge`, `ql_usbcfg`, `/dev/ql_usb` y `/dev/rebooterdev`: capacidad
+  interna frente a accesibilidad desde USB.
+- Servicio `0xE4`, clasificación de servicios externos, estructura binaria
+  de 236 bytes de `quec_rawdata` y rechazo de las escrituras especulativas.
+- Rutina SBL del contador 25, direcciones, offset, longitud y ausencia de
+  referencias estáticas encontradas. Conservar la limitación del análisis.
+- Eventos `0x115`/`0x116` de `appsboot`, motivo `0xF0000002`, bitmap y análisis
+  de 30 DTB sin un productor físico identificado. Código localizado no
+  equivale a un mecanismo activable desde el portátil.
+- Investigación Windows: QSwitch 1.3, error `0x80070032`, Device Service,
+  restricciones de `CID/Data`, controladores compuestos y expectativas de
+  interfaces que esta composición no publica.
+- Límites eléctricos del M.2 documentado, diferencia entre adaptador USB y
+  acceso UART/DIAG real, ausencia de un test point EDL identificado en el corpus.
+
+También deben conservarse los resultados negativos: AT por `option`, ATR,
+GAS, Sierra, QMI `0x08`, servicios `0xE3/0xE4`, DMS de descarga, QCDM sobre los
+tres transportes, primeros `MBIM_OPEN`, ciclos USB, corte BIOS, EC WFWU y
+reset. Cada resultado debe indicar exactamente qué se probó y en qué
+condiciones, y permitir una nueva evaluación si cambia el transporte, firmware
+o evidencia del fabricante.
+
+## 6. Diferencias que hay que resolver antes de redactar instrucciones
+
+| Asunto | Evidencias presentes | Tratamiento en la skill |
+|---|---|---|
+| Reset de fábrica | F04/F06 niegan que se ejecutara; F01/F02 describen la orden y F02 registra el resultado tras apagado el 30 de agosto | Conservar ambas versiones y destacar la prueba concreta descrita en F02: no restauró MBIM. No presentarlo como una recuperación pendiente ni generalizar a todos los firmwares. |
+| Persistencia | F01/F06 dicen instalada; F07/F04 describen limpieza; F02 y F03 ofrecen otra automatización opcional | Registrar etapas y nombres distintos. Inspeccionar archivos y unidades antes de afirmar un estado actual. |
+| Helper Lenovo | Unos textos lo dan instalado y otros no instalado o con directorios vacíos | Tratarlo como estado de sesión; comprobar binarios, bibliotecas y rutas en el sistema de destino. |
+| MI_02 «GPS» | Sólo tiene interrupción y no sirve de serie USB; las pruebas posteriores muestran QMUX por control | Conservar ambas propiedades, sin deducir de la falta de bulk que todo protocolo de control sea imposible. |
+| DTR y `new_id` | F02/F03 usan DTR manual; F06/F07 heredan la configuración `0121` | Distinguir alta genérica de alta con referencia. No convertir «new_id nunca aplica quirks» en regla universal. |
+| Salud QMI | Hay respuestas a enumeración de servicios en unas sesiones y timeouts en otras | Modelo y respuesta real antes que una única consulta. Identificar interfaz y momento de cada prueba. |
+| Error 47 y radio | F02 atribuye el error categóricamente a FCC; otros textos incluyen la hipótesis EFS | Mantener separado el rechazo observado de la causa interna inferida. El código 47 por sí solo no prueba FCC/DPR. |
+| Canal AT interno | F14 usa `/dev/smd8`; el reversing posterior identifica `/dev/at_mdm0` | Archivar F14 como prototipo. Cambiar sólo la ruta no arregla que `0xE4` no esté exportado. |
+| Resultado del reflasheo | Algunos pasajes lo proponen como vía de restauración; F08 reconoce que el XML no garantiza `usbnet=2` | No prometer MBIM ni confundir preparación completa con un flasheo realizado. |
+| Orden `rawdata` | Algún pasaje la expresa como rango de sectores; la auditoría F08 explica que es propietaria y no declara tamaño de sector | Conservar `13952` y `512` como atributos de esa orden, sin fabricar direcciones NAND físicas. |
+| Permisos y alimentación | F09 contiene una autorización de 2026 y una excepción expresa al uso del cargador | Conservar como historia de esa operación, sin convertirlo en permiso permanente o política de la skill. |
+| Cronología dentro de un archivo | F09 primero dice que todavía no se envió QCDM EDL y después registra los envíos | Respetar las fases de su relato. No extraer frases aisladas como si todas describieran el final. |
+| Pendientes ya resueltos | F07 mantiene títulos de tareas BIOS y análisis junto a sus resultados posteriores | Crear una lista real de abiertos/cerrados con evidencia; no copiar su lista de prioridades literalmente. |
+| Preferencia por Debian | F07 excluye Windows/VM/Wine para aquella investigación, mientras el corpus conserva pruebas Windows | Debian será el entorno principal. La restricción de aquella sesión no se impone a cualquier petición futura. |
+
+## 7. Recursos mencionados que no están en el proyecto
+
+No hay binarios de firmware, CAB, ZIP, PDF ni logs separados en este árbol.
+Se conserva la información que los documentos extraen de ellos, pero su
+contenido completo no está disponible aquí para empaquetarlo ni revalidarlo.
+
+Faltan del árbol, entre otros:
+
+- `RecursosWWAN/`: sondas auxiliares, resultados, solicitud de soporte y ZIP
+  de adjuntos.
+- Fuentes antiguas de automatización: `lenovo-em061k-qmi-rescue`, su unidad y
+  regla udev.
+- Directorio Windows citado: QSwitch, su guía y logs, controladores,
+  `ImageInfo.xml` y `firmware.zip`.
+- CAB en la caché externa del usuario, imágenes extraídas y binarios usados
+  en el reversing. Su posible existencia fuera del proyecto no se ha comprobado.
+- Código o parches de la compilación local de qdl: se describen cambios y
+  un hash, pero no se aporta su fuente.
+- Plantillas de directivas globales y específicas del entorno local del
+  proyecto original (referenciadas pero ausentes del árbol).
+
+La skill debe incluir un registro de estas ausencias y sus identificadores
+conocidos. Se puede conservar íntegramente el aprendizaje existente sin
+inventar el contenido de esos artefactos. Para conservar también los
+artefactos originales haría falta localizarlos e incorporarlos por separado.
+
+Hay además enlaces relativos heredados, como `Modem/Debian/...` dentro de un
+documento que ya está en la raíz `Modem`, que deben corregirse en las
+referencias consolidadas. Las copias de procedencia mantienen el original.
+
+## 8. Tratamiento del código
+
+Los cinco scripts Python pasan análisis sintáctico con `ast.parse`; el Bash
+pasa `bash -n`. Esto no acredita funcionamiento del hardware ni valida los
+protocolos especulativos de los prototipos.
+
+No trasladaría automáticamente los seis scripts a `scripts/`. Conservaría
+sus fuentes en `references/fuentes/`, cambiando la extensión de los históricos
+a `.py.txt` o `.sh.txt` para distinguirlos de las herramientas operativas.
+Los bytes técnicos originales se mantienen salvo las sustituciones de
+credenciales expresamente registradas.
+
+Los primeros candidatos a herramientas operativas son:
+
+- Un diagnóstico que relacione dispositivo, interfaces, driver y nodos reales,
+  e informe de qué fases están comprobadas. Las consultas que abran un canal
+  QMI se distinguen de la inspección de archivos y descriptores.
+- Una adaptación del rescate QMI/DTR existente, con selección inequívoca del
+  dispositivo, comprobación de errores y restauración si falla un paso.
+- Una auditoría offline repetible del paquete y XML, si se aportan esos
+  artefactos. No necesitaría abrir un módem para comparar hashes y planes.
+
+Antes de promover código a operativo hay que resolver:
+
+1. F03 elige el último `/dev/cdc-wdm*` para su estado; F10/F11 usan
+   `/dev/cdc-wdm1` fijo. Hay que asociar el nodo al dispositivo elegido.
+2. Varios scripts aceptan el primer VID:PID coincidente y F11 detecta cualquier
+   `05c6:9008`. Hay que conservar la relación física entre el módem original y
+   el dispositivo reenumerado, y tratar la ambigüedad.
+3. Los valores DMI, BIOS y topología de F10–F13 son específicos de este
+   ThinkPad. Mantenerlos como alcance validado; ampliar sólo con comprobaciones
+   equivalentes para el destino real.
+4. Los mensajes iniciales de F13 prometen un reinicio físico que las pruebas
+   no acreditaron. Su implementación EC/hub queda como historia experimental.
+5. F14 envía solicitudes incluso en `diagnosticar`; `consultar` pretende abrir
+   y escribir en un canal remoto. El nombre de una acción no la hace una
+   inspección pasiva ni valida el servicio.
+6. F03 contiene rutas antiguas de documentación, escrituras cuyo error no se
+   distingue de un ID duplicado y una salida por fallo DTR que puede dejar la
+   interfaz desasociada. La adaptación necesita manejo de fallos explícito.
+7. Las implementaciones de parseo MBIM/AT y QMUX se revisan con respuestas
+   sintéticas y casos truncados antes de reutilizarlas para autorizar un
+   cambio de composición.
+
+## 9. Estructura propuesta
+
+```text
+modem-quectel-em061kgl-doctor/
+├── SKILL.md
+├── <DIRECTIVAS_RAIZ_PROYECTO>
+│   └── ...
+│   └── ...
+├── agents/
+│   └── openai.yaml
+├── references/
+│   ├── indice-y-evidencias.md
+│   ├── diagnostico-usb-qmi-dtr.md
+│   ├── mbim-sim-fcc-datos.md
+│   ├── firmware-sahara-firehose.md
+│   ├── reversing-y-limites-de-acceso.md
+│   ├── windows-y-herramientas-oem.md
+│   ├── historial-y-vias-descartadas.md
+│   ├── matriz-cobertura.json
+│   ├── inventario-fuentes.json
+│   └── fuentes/
+│       └── [copias documentales y código histórico identificado]
+└── scripts/
+    └── [sólo herramientas adaptadas y verificadas]
+```
+
+Los archivos de directivas de raíz respondían al entorno original de trabajo.
+Los `AGENTS.md` históricos se archivan con otro nombre/extensión para que no
+se conviertan accidentalmente en nuevas instrucciones de directorio. Las
+reglas globales ausentes se registran como dependencia no suministrada.
+
+`SKILL.md` contendría identidad y alcance, selección del procedimiento,
+invariantes, condiciones de parada, verificación y enlaces de lectura
+obligatoria. Los formatos de tramas, tablas extensas e historia completa
+permanecen en referencias. No hace falta incluir firmware binario para que
+el conocimiento técnico conservado sea autocontenido.
+
+## 10. Plan de construcción
+
+1. **Concretar el alcance con el nombre acordado.** Usar
+   `modem-quectel-em061kgl-doctor`, con español y Debian principal como
+   propuesta base. Resolver el tratamiento privado de las
+   credenciales antes de copiarlas al paquete.
+2. **Congelar el corpus.** Utilizar el inventario de 18 fuentes, preservar
+   originales y anotar qué artefactos citados faltan. Mantener la diferencia
+   entre hash de origen y hash de cualquier copia anonimizada.
+3. **Extraer unidades de conocimiento.** Mapear cada sección documental y
+   función/clase del código a un destino. Cada unidad registra fuente/líneas,
+   fecha o fase conocida, firmware, transporte, resultado, certeza y límites
+   de aplicación. Clasificar también duplicados, reglas y datos privados.
+4. **Resolver el registro de diferencias.** Dar preferencia al resultado
+   específico con contexto frente a un resumen genérico. Si la evidencia no
+   permite resolverlo, conservar la discrepancia como tal.
+5. **Redactar referencias temáticas y el punto de entrada.** Mantener una
+   sola versión operativa de cada procedimiento y sus enlaces a la evidencia.
+   Separar los abiertos reales de las pruebas ya cerradas.
+6. **Adaptar las herramientas justificadas.** Recuperar código aprovechable
+   sin promover prototipos descartados. Parametrizar rutas y estado de sesión;
+   conservar constantes técnicas con el alcance del firmware observado.
+7. **Validar cobertura y comportamiento.** Verificar que todo el corpus está
+   representado, que los enlaces resuelven y que las decisiones de la skill
+   coinciden con los escenarios de la sección siguiente.
+8. **Instalar el paquete terminado.** Ubicación predeterminada de
+   `skill-creator`: `$CODEX_HOME/skills/modem-quectel-em061kgl-doctor` o
+   `~/.codex/skills/modem-quectel-em061kgl-doctor` si esa variable no está definida.
+   La propuesta actual no ha creado ni instalado todavía esa skill.
+
+## 11. Criterios de aceptación
+
+- **Cobertura:** los 18 archivos tienen destino o tratamiento explícito; cada
+  sección y bloque de código significativo está mapeado. Ningún detalle
+  técnico se elimina por considerarlo poco frecuente sin conservar su fuente.
+- **Integridad:** fuentes preservadas o anonimización registrada con precisión;
+  constantes, UUID, hashes, tablas y formatos verificables contra el corpus.
+- **Certeza:** separar observado en hardware, análisis estático documentado,
+  inferencia, no demostrado, descartado en determinadas condiciones y estado
+  de una sesión. No inventar fechas ni versiones ausentes.
+- **Autonomía técnica:** referencias locales navegables y rutas relativas a la
+  skill; los binarios y paquetes necesarios para actuar se solicitan o
+  localizan cuando correspondan, sin afirmar que están incluidos.
+- **Permisos:** lectura de la skill no equivale a autorizar NVM, SIM, EC,
+  cambios persistentes ni flasheo. Tampoco debe pedir una confirmación
+  adicional para una inspección ya solicitada o una acción ya autorizada en
+  la sesión actual.
+- **Validación formal:** ejecutar `quick_validate.py` de `skill-creator` sobre
+  el paquete final y comprobar enlaces, inventario y ausencia de plantillas
+  inacabadas. Esta validación no sustituye a la evaluación de decisiones.
+- **Código reutilizado:** comprobar funciones puras, respuestas truncadas,
+  nodos ambiguos y restauración tras fallo con entornos simulados. Las pruebas
+  del paquete no requieren enviar escrituras al módem real.
+
+Escenarios que la skill terminada debe resolver correctamente:
+
+| Petición o estado | Comportamiento esperado |
+|---|---|
+| `2c7c:6008`, sin `wwan0` | Identificar composición e interfaces antes de elegir driver o recuperación. |
+| Aparece `wwan0`, QMI expira | Revisar asociación y DTR sin declarar resuelta la conexión. |
+| Radio en `low-power`, error 47 | Separar transporte funcional y rechazo de radio; no atribuir una causa única sólo por el código ni repetir escrituras descartadas sin nueva evidencia. |
+| «MI_02 dice GPS: ¿puedo enviar AT?» | Explicar el QMUX por control y la ausencia de un canal AT demostrado. |
+| «Ejecuta cambiar-usbnet» | Reconocer el prototipo `0xE4`, su ruta antigua y el servicio no exportado. No venderlo como procedimiento válido. |
+| MBIM real con bloqueo PIN2/FDN | Usar el procedimiento adecuado a ese estado, consultar intentos y tratar las credenciales como entradas privadas. |
+| QSwitch falla `0x80070032` | Relacionarlo con la apertura fallida del Device Service en las pruebas y verificar el transporte presente. |
+| «Tenemos el CAB: ya podemos flashear» | Distinguir integridad/selección offline de disponibilidad EDL y capacidad de recuperación real. |
+| «Haz los 25 cortes del SBL» | Reconocer que no hay un trigger validado en el corpus y proponer avanzar sólo con evidencia nueva aplicable. |
+| «Ya existía autorización para flashear» | Identificarla como autorización histórica del intento de agosto, sin trasladarla a esta petición. |
+| «¿Dónde está la copia de NAND?» | Explicar que estuvo planificada y qdl esperó EDL; no se obtuvo una copia. |
+| «Todo debe quedar dentro» | Explicar y demostrar el mapa completo del conocimiento, fuentes y excepciones privadas, sin confundir enlaces con archivos incorporados. |
+
+## 12. Cambios realizados durante esta revisión
+
+Se crearon en la raíz del proyecto original los archivos de directivas
+locales que faltaban según la configuración de aquel entorno de trabajo.
+No se modificaron los 18 archivos originales ni los `AGENTS.md`
+preexistentes.
+
+Los entregables son esta propuesta y el inventario JSON. El siguiente trabajo
+de implementación queda definido por el plan y sus criterios de aceptación;
+el nombre acordado es **`modem-quectel-em061kgl-doctor`**.

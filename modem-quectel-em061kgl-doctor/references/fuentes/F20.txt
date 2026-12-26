@@ -1,0 +1,306 @@
+# Auditoría offline del firmware Quectel EM061K-GL — CAB 01.017
+
+**Fecha del informe:** 12 de diciembre de 2026
+**Alcance:** auditoría de sólo lectura del paquete de firmware. No se abrió el
+dispositivo, no se envió ninguna orden USB/QMI/MBIM, no se extrajo ni escribió
+NAND y no se modificó el CAB original.
+**Herramientas:** `cabextract`, `unzip`, `sha256sum`, `sha1sum`, `jcat-tool`
+0.2.3, `gpg`, `openssl` 3.x y `scripts/auditar_firmware.py` de la skill.
+
+---
+
+## 1. Resumen ejecutivo
+
+| Comprobación | Resultado |
+|---|---|
+| Integridad del CAB (SHA-256) | ✅ coincide con el valor documentado |
+| Integridad de `firmware.zip` (SHA-1 y SHA-256) | ✅ coincide con el metadato |
+| Firma GPG de LVFS | ✅ **firma correcta** |
+| Firma PKCS#7 de LVFS CA | ✅ **verificación correcta** |
+| Correspondencia de GUID con el dispositivo | ✅ la GUID del módem está entre las 52 del paquete |
+| Plan de programación coherente | ✅ 1 borrado propietario + 13 borrados + 13 programaciones, 0 `patch` |
+| Garantía de resultado MBIM | ❌ **no demostrada** |
+| Garantía de desbloqueo de radio | ❌ **no demostrada** |
+| Ejecutable hoy en este equipo | ❌ falta la entrada EDL (`05c6:9008`) |
+
+**Conclusión corta:** el paquete es auténtico, íntegro y corresponde a este
+modelo. Pero es un *plan de programación*, no una garantía: no se ha
+demostrado que su aplicación restaure MBIM ni que levante la radio, y hoy no
+existe transporte para entrar en modo de programación.
+
+---
+
+## 2. Identidad del paquete
+
+| Campo | Valor |
+|---|---|
+| Archivo | `EM061KGLAAR01A02M2G_01.017.01.017.cab` |
+| Tamaño | 83.171.378 bytes |
+| SHA-256 | `0c8e154a5ec1f7daf10189ab74dd837e1018823f051d13a2c613647f1832ebfc` |
+| Componente | `com.lenovo.quectel.em061kgl.firmware` |
+| Versión | `EM061KGLAAR01A02M2G_01.017.01.017` |
+| Fecha de release | 2026-02-03 |
+| Urgencia declarada | `high` |
+| Etiqueta | `N4MWR02W` |
+| Firma LVFS | 2026-02-17T09:43:30Z |
+| Instalación prevista | `fwupdmgr install` (fwupd ≥ 1.4.5) |
+
+El CAB se extrajo desde la caché local de fwupd. El nombre del archivo incluye
+su propio hash, que se verificó de forma independiente.
+
+---
+
+## 3. Integridad de los componentes
+
+| Miembro | Bytes | SHA-1 | SHA-256 |
+|---|---:|---|---|
+| `firmware.zip` | 83.116.975 | `a84d8122fb4268849607121eea4aa81845e7a0fc` | `fb61df94e7b673b1fc4532ab325ed1190a3b4893bbc03e68b4b6eb8110548a52` |
+| `firmware.metainfo.xml` | 5.954 | `c95c51dd0d95a9b5e0837f30e92e14f679472c0b` | `0080586f3540f4b85b6fd63507bd18136cef2dd3078dcb9ea25695017fd335b7` |
+| `firmware.jcat` | 27.109 | — | — |
+| `README.txt` | 868 | — | — |
+
+Los cuatro hashes de contenido coinciden exactamente con los declarados en el
+`metainfo.xml` y con los registrados en la documentación de la skill.
+
+---
+
+## 4. Autenticidad
+
+### Firma GPG
+
+```text
+Firmado el 17 feb 2026 10:43:29 CET
+usando RSA clave 3FC6B804410ED0840D8F2F9748A6D80E4538BAC2
+Firma correcta de "Linux Vendor Firmware Service <sign@fwupd.org>"
+```
+
+La clave pública está instalada por Debian en
+`/etc/pki/fwupd/GPG-KEY-Linux-Vendor-Firmware-Service`. La advertencia de
+«clave no certificada» aparece sólo porque se verificó en un keyring temporal
+sin establecer confianza; no afecta a la validez criptográfica.
+
+### Firma PKCS#7
+
+```text
+subject = CN=fwupd.org 2025
+issuer  = CN=LVFS CA, O=Linux Vendor Firmware Project
+```
+
+Verificada con `openssl cms` contra `/etc/pki/fwupd/LVFS-CA.pem`. Es necesario
+`-purpose any` porque el certificado no es de propósito S/MIME; el fallo por
+defecto era de política de propósito, no de firma.
+
+**Resultado:** el paquete no ha sido alterado y procede de LVFS.
+
+---
+
+## 5. Contenido del payload (14 archivos, 104 MB)
+
+| Archivo | Bytes | SHA-256 |
+|---|---:|---|
+| `appsboot.mbn` | 595.968 | `6fe169ebd3849dab76cfd24cc2a39c991b57202e70471ff3093a5696e954d0b5` |
+| `devcfg.mbn` | 40.960 | `17108fc8a4ed119cf9163beecbeb909fc9a6d5ce579942a02fd671c80f9cec94` |
+| `firehose-prog.mbn` | 141.676 | `60372b8c6efbc830cb40c3e066001f7bf8cc4b3881f25f543ece8cb7908bbddc` |
+| `firehose-rawprogram.xml` | 4.207 | `7f9963e318f4e9c10481aad0b499cd3a174962b612d2fb796791419a90b6796e` |
+| `NON-HLOS.ubi` | 38.404.096 | `77e7483b77fc3265e4b13390eac647194608e3a21459d1003250a0443a127593` |
+| `partition_complete_p2K_b128K.mbn` | 8.192 | `830f3e82653412ac4e5fdb732328bbaa8a5894ed4a4024a5acdc3c34c803aaeb` |
+| `ql-mbn.ubi` | 2.883.584 | `a44403636dd2bb42cc705b5af8f9d94d042dbcafcc40f2f47fba6e878b7463a0` |
+| `rpm.mbn` | 167.936 | `e5acfaed2d18a426d1bb41a7ffca605c4bb2ce382028bb712d686c04e34a3ffb` |
+| `sbl1.mbn` | 247.808 | `654f718bc8bd466e4c9eaddea91e3774e2698c2c851aee5b42a2751cf3557fd2` |
+| `sdxnightjar-boot.img` | 8.343.552 | `6982cbfbd950f14bd98ffecb02a9dac7ccf98aed07efedbb8864c8fc62ac60b1` |
+| `sdxnightjar-recoveryfs.ubi` | 11.796.480 | `60704fa96cab56f55ffc867457b7f79ac5cef16fe33030a6a8a6391151bf0bc3` |
+| `sdxnightjar-sysfs.ubi` | 42.729.472 | `b175c50551837a60f5fd57e1ff337888ccb8272e5ffde21824f94b6c41976252` |
+| `tz.mbn` | 1.034.240 | `f400312ba3e47d3fb0318d209d90dff6a6b0f0c6f4ea163a65fafc0871afceb9` |
+| `usrdata.ubi` | 1.966.080 | `aaad9d19c39eab5d5714f7662e605f03973018fd5bb223093cf5b00153ba6676` |
+
+---
+
+## 6. Programador Firehose
+
+| Propiedad | Valor |
+|---|---|
+| Archivo | `firehose-prog.mbn` |
+| Tipo | ELF 32-bit LSB, ARM, EABI5 |
+| Enlazado | estático, sin cabecera de secciones |
+| Tamaño | 141.676 bytes |
+| SHA-256 | `60372b8c6efbc830cb40c3e066001f7bf8cc4b3881f25f543ece8cb7908bbddc` |
+
+Es coherente con un programador OEM firmado para cargarse en RAM tras
+Sahara. No se ha validado su aceptación por esta unidad.
+
+---
+
+## 7. Plan de programación (`firehose-rawprogram.xml`)
+
+| Operación | Cantidad |
+|---|---:|
+| Borrados propietarios Quectel | 1 |
+| Borrados NAND normales | 13 |
+| Programaciones | 13 |
+| `patch` | 0 |
+| Bytes de borrado normal | 239.337.472 |
+| Bytes programados | 116.561.920 |
+
+### Borrado propietario (primero)
+
+```xml
+<erase a_rawdata_start_sector="13952" b_rawdata_num_sector="512"
+       c_project_name="EM061KGL" d_project_type="STD" vendor="quectel" />
+```
+
+Los cinco atributos están presentes y son imprescindibles: un `qdl` genérico
+los descarta y produce una operación distinta.
+
+### Orden real de las programaciones
+
+| # | Archivo | Sector inicio | Sectores |
+|---:|---|---:|---:|
+| 1 | `partition_complete_p2K_b128K.mbn` | 640 | 4 |
+| 2 | `tz.mbn` | 9.984 | 505 |
+| 3 | `devcfg.mbn` | 11.136 | 20 |
+| 4 | `rpm.mbn` | 14.592 | 82 |
+| 5 | `appsboot.mbn` | 15.104 | 291 |
+| 6 | `sdxnightjar-boot.img` | 15.872 | 4.074 |
+| 7 | `NON-HLOS.ubi` | 21.504 | 18.752 |
+| 8 | `sdxnightjar-boot.img` | 51.968 | 4.074 |
+| 9 | `sdxnightjar-recoveryfs.ubi` | 57.600 | 5.760 |
+| 10 | `ql-mbn.ubi` | 64.768 | 1.408 |
+| 11 | `sdxnightjar-sysfs.ubi` | 69.888 | 20.864 |
+| 12 | `usrdata.ubi` | 103.168 | 960 |
+| 13 | `sbl1.mbn` | **0** | 121 |
+
+Observaciones:
+
+- La primera tanda de borrados cubre los sectores **0–639**, que contienen
+  `sbl1`.
+- **`sbl1.mbn` se programa el último**, en el sector 0. Toda la ventana entre
+  el primer borrado y esa última programación deja el arranque normal
+  incompleto.
+- `sdxnightjar-boot.img` se programa **dos veces** (sectores 15.872 y 51.968),
+  lo que corresponde a las dos copias de arranque del esquema A/B. No es un
+  error del paquete, pero conviene tenerlo presente al interpretar el plan.
+
+---
+
+## 8. Correspondencia con el dispositivo
+
+| Dato | Valor |
+|---|---|
+| GUID del módem | `8de4c5fc-2ae8-5c18-8c52-847aa764ccc8` |
+| ¿Presente en el paquete? | **Sí** |
+| GUIDs `flashed` declaradas | 52 |
+| Identidad de destino | `USB\VID_2C7C&PID_6008&REV_0504&CARRIER_ROW_GENERIC_3GPP` |
+
+La presencia de la GUID del módulo es una condición necesaria, no suficiente:
+fwupd ya la autenticaba y aun así devolvía `Device was not found`, porque la
+identidad USB que recibe no incluye el operador de firmware.
+
+---
+
+## 9. Qué demuestra y qué no demuestra esta auditoría
+
+**Demuestra:**
+
+- que el archivo es el CAB 01.017 legítimo, íntegro y firmado por LVFS;
+- que contiene 14 archivos con hashes estables y reproducibles;
+- que el plan declara explícitamente los cinco atributos Quectel y el orden de
+  programación;
+- que la GUID del modelo está contemplada.
+
+**No demuestra:**
+
+- que esta unidad acepte el programador en RAM vía Sahara;
+- que el resultado final sea `usbnet=2` o composición MBIM;
+- que se desbloquee la radio ni FCC/DPR;
+- que exista una copia de NAND válida (no se ha obtenido);
+- que el plan sea seguro ante un corte de energía.
+
+El propio expediente histórico lo advierte: el XML puede reconstruir
+configuración persistente, pero **no acredita** que el resultado sea MBIM.
+
+---
+
+## 10. Requisitos para poder ejecutarlo
+
+1. Entrada en EDL con enumeración `05c6:9008`.
+2. Negociación Sahara correcta y aceptación del programador OEM en RAM.
+3. `qdl` capaz de interpretar la extensión Quectel (el 1.0 de Debian no lo
+   hace; la compilación parcheada del expediente no está disponible, sólo su
+   hash).
+4. Copia previa de las regiones persistentes (256 MiB planificados).
+5. Alimentación estable y suspensión deshabilitada.
+6. Autorización vigente que abarque borrado y programación.
+
+**Estado actual: los puntos 1, 2 y 3 no están disponibles.** Sin `05c6:9008`
+no hay nada que hacer con este paquete.
+
+---
+
+## 11. Riesgos
+
+| Riesgo | Consecuencia |
+|---|---|
+| Corte durante el borrado 0–639 | `sbl1` destruido y arranque normal perdido |
+| Corte durante las 13 programaciones | Firmware parcial, recuperación sólo por ROM EDL |
+| Sin copia de NAND | No hay vuelta atrás verificable |
+| Programador no aceptado | Operación abortada sin escritura |
+| Resultado RmNet tras el flasheo | Actualización sin restaurar composición |
+| Sustituir imágenes o XML | Paquete no firmado, resultado impredecible |
+
+---
+
+## 12. Estado del módem en el momento de la auditoría
+
+| Capa | Estado |
+|---|---|
+| Kernel | `<KERNEL_PERSONALIZADO_7.3>` (no Debian estándar) |
+| Driver | `qmi_wwan` enlazado manualmente, `cdc-wdm1` + `wwan0` |
+| QMI | responde; modelo `EM061K-GL` |
+| Firmware actual | `EM061KGLAAR01A02M2G_01.015` |
+| SIM | presente, USIM `ready`, PIN1 desactivado |
+| WMS | responde; 6 rutas SMS |
+| Radio | `low-power`; `DMS Set Operating Mode` → error 47 |
+| Registro | `not-registered`, CS y PS `detached` |
+| ModemManager | reconoce el módem, pero lo deja `disabled` |
+| EDL | no disponible |
+
+---
+
+## 13. Conclusión y recomendación
+
+El paquete es auténtico y está íntegro: si algún día se dispone de una entrada
+EDL reproducible y de un `qdl` que respete la extensión Quectel, este CAB es
+el artefacto correcto para intentar la recuperación.
+
+**No recomiendo ejecutarlo ahora.** No porque el archivo sea dudoso, sino
+porque no existe el transporte de entrada y porque el resultado (MBIM y radio)
+no está demostrado. El riesgo de dejar el módem sin arranque normal es real y
+no hay copia de NAND.
+
+La vía con mejor relación riesgo/beneficio sigue siendo aislar si el bloqueo
+de radio es del módulo o de este portátil, probándolo en otro equipo.
+
+---
+
+## Anexo: reproducción de la auditoría
+
+```bash
+# 1. Extraer el CAB
+cabextract -d cab EM061KGLAAR01A02M2G_01.017.01.017.cab
+
+# 2. Verificar integridad
+sha256sum EM061KGLAAR01A02M2G_01.017.01.017.cab
+sha256sum cab/firmware.zip cab/firmware.metainfo.xml
+
+# 3. Verificar autenticidad
+jcat-tool info cab/firmware.jcat
+jcat-tool export cab/firmware.jcat
+gpg --verify firmware.zip.asc firmware.zip
+openssl pkcs7 -in firmware.zip.p7b -inform PEM -outform DER -out fw.p7b.der
+openssl cms -verify -in fw.p7b.der -inform DER -content firmware.zip \
+    -CAfile /etc/pki/fwupd/LVFS-CA.pem -binary -purpose any -out /dev/null
+
+# 4. Auditar contenido y plan
+python3 scripts/auditar_firmware.py --cab RUTA.cab
+python3 scripts/auditar_firmware.py --payload DIRECTORIO
+```

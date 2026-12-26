@@ -1,0 +1,4 @@
+interface:
+  display_name: "Linux Filesystem Replicator (Remote)"
+  short_description: "Clone remote Linux partitions over SSH into Part* folders"
+  default_prompt: "Use $linux-filesystem-replicator-remote to discover mounted partitions on a remote Linux host over SSH and replicate each partition into dedicated PartRoot, PartEFI, PartHome, PartVar, and other Part* folders with rsync."

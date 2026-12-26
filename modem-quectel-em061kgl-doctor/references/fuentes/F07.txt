@@ -1,0 +1,847 @@
+# Progreso en Debian: de RmNet (`usbnet=0`) a MBIM (`usbnet=2`)
+
+## 1. Objetivo y alcance
+
+El objetivo es devolver el módem Quectel EM061K-GL de su composición USB
+RmNet (`AT+QCFG="usbnet",0`) a su composición MBIM
+(`AT+QCFG="usbnet",2`) utilizando únicamente Debian nativo.
+
+No se usarán Windows, máquinas virtuales ni Wine. Entrar en la BIOS para
+provocar un corte físico de la WWAN sí se considera una preparación válida:
+todo el diagnóstico, el envío de protocolos y la comprobación del resultado
+se harán desde Debian.
+
+Estado a 16 de agosto de 2026:
+
+- El cambio a `usbnet=2` **todavía no se ha conseguido**.
+- El intento operativo autorizado de entrada EDL del 16 de agosto de 2026
+  tampoco produjo `05c6:9008`: QCDM no llegó por ninguno de los tres
+  transportes publicados y QMI DMS `0x003E/0x004F` fue rechazado. La NAND no
+  se abrió ni se modificó. Véase
+  [`RegistroOperativoReflasheoEM061KGL-2026-08-16.md`](./RegistroOperativoReflasheoEM061KGL-2026-08-16.md).
+- Está demostrado que el módem responde a QMI en `usbnet=0`.
+- Está demostrado que la composición actual no publica un puerto AT USB ni
+  descriptores MBIM.
+- Se conoce, mediante análisis del firmware OEM, la ruta MBIM propietaria que
+  permitiría transportar `AT+QCFG="usbnet",2` si se consiguiera que el proceso
+  interno `mbimd` aceptase MBIM.
+- Se descartó que ModemManager fuese quien seleccionaba QMUX antes de nuestra
+  prueba: un arranque limpio, sin ModemManager ni cliente QMI, produjo el mismo
+  fallo.
+- Se confirmó que deshabilitar WWAN en la BIOS hace desaparecer el USB, pero
+  reactivarlo tras el corte tampoco habilita MBIM: el primer `MBIM_OPEN` del
+  nuevo arranque terminó en `EPIPE`.
+- El historial local confirma que, antes de quedar en RmNet, Debian enviaba
+  órdenes AT por el Device Service QDU de Quectel mediante
+  `mbimcli --quectel-set-command`. El cambio se hizo desde Debian, pero a
+  través del transporte MBIM que dejó de existir al guardar `usbnet=0`.
+- Después se corrigió la omisión de la prueba temprana: tras cortar y
+  reactivar físicamente la ranura se envió el primer `MBIM_OPEN` también por
+  MI_00, la antigua interfaz de control MBIM. Terminó igualmente en `EPIPE`.
+- Debian ha vuelto a un estado limpio: no queda instalada ninguna regla,
+  unidad, asociación de controlador ni automatización creada durante el
+  diagnóstico.
+
+Este documento es la fuente de estado actual. La guía
+[`DesbloqueoYActivaciónDeWWAN0EnDebian.md`](./DesbloqueoYActivaciónDeWWAN0EnDebian.md)
+contiene resultados históricos útiles, pero sus afirmaciones sobre un servicio
+de rescate instalado y perfiles GSM existentes ya no describen el sistema
+actual.
+
+## 2. Equipo comprobado
+
+| Elemento | Valor comprobado |
+|---|---|
+| Portátil | Lenovo ThinkPad L14 Gen 6 AMD |
+| Tipo/SKU | `21SE` / `21SECTO1WW` |
+| BIOS | `R2VET20W (1.20)`, 28 de noviembre de 2025 |
+| Sistema | Debian GNU/Linux 13 |
+| Kernel | `6.12.100+deb13-amd64` |
+| ModemManager | `1.24.0` |
+| `libqmi`/`qmicli` | `1.36.0` |
+| `libmbim`/`mbimcli` | `1.32.0` |
+| Módem | Quectel EM061K-GL |
+| VID:PID actual | `2c7c:6008` |
+| Firmware del módem observado | `EM061KGLAAR01A02M2G_01.015` |
+| Configuración de operador observada | `ROW_Generic_3GPP` |
+| Firmware OEM Lenovo disponible | `EM061KGLAAR01A02M2G_01.017` |
+
+El VID:PID `2c7c:6008` no basta para distinguir RmNet de MBIM en esta unidad.
+La comprobación decisiva son los descriptores de interfaz y el controlador
+asociado.
+
+## 3. Estado limpio actual de Debian
+
+Después de retirar todos los experimentos persistentes se comprobó lo
+siguiente:
+
+| Comprobación | Estado actual |
+|---|---|
+| `ModemManager.service` | `enabled` y `active`, desde la unidad original de Debian |
+| Unidades personalizadas EM061K | No existen (`not-found`) |
+| Regla udev de rescate | No existe |
+| Ejecutables instalados en `/usr/local/sbin` | No existe ninguno relacionado con la EM061K |
+| Datos de pruebas en `/var/lib/lenovo-em061k` | No existen |
+| Perfiles GSM de NetworkManager | Ninguno |
+| Paquete `picocom` añadido durante las pruebas | Desinstalado |
+| Módulo `qmi_wwan` | No cargado |
+| Módulo `cdc_mbim` | No cargado |
+| `driver_override` en MI_00 y MI_02 | Vacío |
+| Escritura mediante `ec_sys` | Desactivada: `write_support=N` |
+| Resultado de `mmcli -L` | `No modems were found` |
+
+El resultado anterior no significa que el hardware haya desaparecido. Debian
+sigue viendo:
+
+```text
+2c7c:6008 Quectel Wireless Solutions Co., Ltd. EM061K-GL
+```
+
+Su composición actual tiene sólo dos interfaces:
+
+```text
+MI_00: RmNet, clase ff/ff/ff, tres endpoints, sin controlador
+MI_02: GPS,   clase ff/ff/ff, un endpoint,   sin controlador
+```
+
+Éste es el comportamiento natural de una instalación limpia de Debian ante
+esta composición propietaria. No hay `/dev/cdc-wdm*`, `wwan0` ni un puerto
+`ttyUSB` válido.
+
+## 4. Criterio exacto de éxito
+
+No se considerará resuelto por el mero hecho de crear provisionalmente
+`wwan0`. El cambio sólo estará demostrado cuando se cumpla todo esto:
+
+1. Una consulta AT válida devuelve `+QCFG: "usbnet",2`.
+2. El módem se reinicia y vuelve a enumerarse.
+3. Los descriptores USB publican MBIM, normalmente con una interfaz de control
+   de clase `02/0e` y una interfaz de datos de clase `0a`.
+4. El kernel asocia automáticamente `cdc_mbim`, sin `new_id` ni
+   `driver_override`.
+5. Aparecen un `/dev/cdc-wdmX` y una interfaz `wwanX`.
+6. `mbimcli` completa `MBIM_OPEN` y una consulta como
+   `--query-device-caps`.
+7. Después, ModemManager reconoce el módem mediante MBIM.
+
+El desbloqueo FCC/DPR de Lenovo y la conexión de datos son fases posteriores.
+No deben confundirse con el cambio de composición USB.
+
+## 5. Progreso técnico conseguido
+
+### 5.0. La misma unidad ya funcionó anteriormente en MBIM
+
+Antes de quedar en RmNet, esta EM061K-GL publicó una composición MBIM válida,
+fue asociada automáticamente con `cdc_mbim` y permitió crear una conexión de
+datos desde Debian. Se verificaron `/dev/cdc-wdmX`, `wwan0` y tráfico IP real.
+
+Esto demuestra que el hardware, el kernel y el módem soportan MBIM. El problema
+actual no es una carencia de controladores de Debian, sino el valor persistente
+de composición seleccionado dentro del módulo.
+
+### 5.1. Identificación inequívoca de `usbnet=0`
+
+Los descriptores publicados coinciden con RmNet: MI_00 y MI_02 son
+completamente propietarias (`ff/ff/ff`) y no existe la unión de interfaces
+CDC que necesita `cdc_mbim`.
+
+El manual AT de la familia EG06xK/Ex120K/EM06xK documenta esta equivalencia:
+
+```text
+usbnet=0 -> RmNet
+usbnet=1 -> ECM
+usbnet=2 -> MBIM
+usbnet=3 -> RNDIS
+```
+
+El ajuste se guarda en la memoria no volátil del módulo. Un reinicio USB del
+host no lo cambia.
+
+### 5.2. Recuperación QMI provisional mediante `qmi_wwan`
+
+Se descubrió cómo obtener un transporte QMI funcional desde MI_00. El alta
+genérica siguiente crea dispositivos, pero no consigue comunicación:
+
+```bash
+echo '2c7c 6008' | sudo tee /sys/bus/usb/drivers/qmi_wwan/new_id
+```
+
+La variante que copia la particularidad DTR de otro dispositivo Quectel sí
+funcionó:
+
+```bash
+echo '2c7c 6008 ff 2c7c 0121' |
+  sudo tee /sys/bus/usb/drivers/qmi_wwan/new_id
+```
+
+Con ella aparecieron `/dev/cdc-wdm1` y `wwan0`, QMI `Sync` respondió y esta
+consulta devolvió el modelo correcto:
+
+```bash
+sudo qmicli -d /dev/cdc-wdm1 --device-open-qmi --dms-get-model
+```
+
+Resultado:
+
+```text
+Model: 'EM061K-GL'
+```
+
+Esto fue un avance de diagnóstico, no la solución: la asociación era volátil,
+seguía siendo QMI/RmNet y no cambiaba `usbnet`.
+
+### 5.3. Estado del módem y de la SIM accesibles por QMI
+
+Una vez recuperado provisionalmente el transporte QMI se comprobó:
+
+- Fabricante, modelo, firmware, SIM, modos y bandas eran legibles.
+- El módem estaba en `low-power`.
+- Informaba `HW restricted: no`; no era un bloqueo `rfkill` ni modo avión de
+  Debian.
+- QMI UIM moderno pudo consultar la SIM y verificar correctamente PIN2 sin
+  consumir intentos.
+- Verificar PIN2 no desbloqueó la radio.
+- Pasar a `online`, `offline` o `reset` fue rechazado con error QMI 47.
+- La autenticación FCC estándar de QMI DMS no estaba implementada.
+
+Por tanto, la SIM y el PIN2 no causan la composición RmNet y no deben tocarse
+durante las próximas pruebas de `usbnet`.
+
+### 5.4. Extensiones QMI de composición descartadas
+
+Se probaron las rutas documentadas que las herramientas instaladas ofrecen:
+
+| Ruta | Resultado |
+|---|---|
+| Servicio QMI ATR para `AT+QCFG` | `InvalidServiceType (31)` |
+| GAS `Get USB Composition` | `InvalidServiceType (31)` |
+| Extensión Sierra `Get USB Composition` | `WmsInvalidMessageId (57)` |
+| Preferencia de firmware/modo de descarga DMS | `WmsInvalidMessageId (57)` |
+| DMS `Get Supported Messages` | `NotSupported (94)` |
+| Autenticación FCC DMS | `WmsInvalidMessageId (57)` |
+
+No hay en `qmicli` una operación Quectel conocida que cambie directamente
+`usbnet` en esta composición.
+
+### 5.5. MI_02 es un segundo transporte QMUX
+
+Aunque MI_02 se anuncia como `GPS` y sólo publica el endpoint de interrupción
+`0x82`, acepta por el endpoint de control USB las peticiones CDC:
+
+```text
+SEND_ENCAPSULATED_COMMAND
+GET_ENCAPSULATED_RESPONSE
+```
+
+Por esa vía se pudo:
+
+- completar QMI CTL `Get Version Info`;
+- enumerar 28 servicios QMI;
+- consultar DMS `Get Operating Mode`;
+- reservar y liberar clientes QMI.
+
+Esto demuestra que MI_02 es un transporte QMUX funcional e independiente de
+`qmi_wwan`. Ambos transportes observan el mismo estado interno del módem.
+
+También se comprobó que:
+
+- un `AT<CR>` directo no obtiene respuesta;
+- el servicio QMI `0x08` no actúa como ejecutor AT arbitrario;
+- un intento controlado de pasar a `online` devuelve el mismo error 47;
+- enviar MBIM sobre una sesión ya clasificada como QMUX no funciona.
+
+### 5.6. No existe un puerto AT USB tradicional aprovechable
+
+Se asoció temporalmente el controlador serie `option` a MI_00. Apareció un
+`/dev/ttyUSB0`, pero `AT` y `ATI` no devolvieron ningún byte. Ese nodo era una
+apariencia creada por el controlador, no un puerto AT real.
+
+MI_02 carece de los endpoints masivos necesarios para un puerto serie USB.
+Por ello no se debe volver a forzar `option` ni enviar AT a un `ttyUSB` creado
+artificialmente.
+
+### 5.7. Análisis del `mbimd` incluido en el firmware OEM
+
+El análisis estático del firmware Lenovo/Quectel proporcionó la pista más
+importante:
+
+- El módem ejecuta internamente `/usr/bin/mbimd`.
+- `mbimd` comienza con un transporte sin clasificar y distingue si el primer
+  protocolo recibido es QMUX o MBIM.
+- El binario implementa el servicio MBIM Device Service propietario de
+  Quectel usado por QSwitch.
+- La UUID canónica es
+  `{6427015F-579D-48F5-8C54-F43ED1E76F83}`.
+- Sus bytes en una trama MBIM son
+  `5f0127649d57f5488c54f43ed1e76f83`.
+- El CID utilizado para transportar AT es `8`.
+- La carga observada contiene cuatro bytes NUL seguidos por la orden AT en
+  ASCII.
+- Dentro del módem, `mbimd` encamina esa petición hacia `/dev/at_mdm0`.
+
+La secuencia lógica conocida, una vez abierto MBIM, sería:
+
+```text
+MBIM_OPEN
+QDU/CID 8: 00 00 00 00 + AT+QCFG="usbnet"
+QDU/CID 8: 00 00 00 00 + AT+QCFG="usbnet",2
+QDU/CID 8: 00 00 00 00 + AT+QCFG="usbnet"
+QDU/CID 8: 00 00 00 00 + AT+CFUN=1,1
+```
+
+No se debe enviar el cambio hasta que `MBIM_OPEN` haya respondido con éxito y
+la primera consulta haya confirmado exactamente `usbnet=0`.
+
+### 5.8. QSwitch no contiene una vía alternativa
+
+El análisis estático de QSwitchPortTool confirmó que usa el mismo servicio
+MBIM propietario anterior. No tiene una ruta directa QMI, WinUSB o libusb que
+pueda aprovecharse cuando el módem ya está en RmNet.
+
+Esto refuerza la validez del formato QDU/CID 8, pero QSwitch no ayuda a crear
+el transporte MBIM ausente. No se volverá a usar Windows ni una máquina
+virtual para esta investigación.
+
+### 5.9. Prueba de primer protocolo con ModemManager aislado
+
+Para comprobar si ModemManager ganaba una carrera y enviaba QMI antes que
+nuestro `MBIM_OPEN`, se hizo un arranque completo con:
+
+- `ModemManager.service` enmascarado e inactivo;
+- el rescate automático QMI deshabilitado;
+- MI_00 y MI_02 sin controlador;
+- ningún `qmi-proxy` ni cliente QMI activo.
+
+La unidad de prueba inicial contenía un error de ruta sysfs y falló antes de
+acceder al USB. Después se corrigió el error y se hizo manualmente la consulta
+en ese mismo arranque limpio. Como el primer fallo no había abierto la
+interfaz, la petición corregida seguía siendo el primer protocolo enviado por
+Debian.
+
+Resultado de la petición corregida:
+
+```text
+MBIM_OPEN por MI_02 -> sin MBIM_OPEN_DONE; lectura USB termina en EPIPE
+                      (Broken pipe)
+```
+
+Conclusión comprobada: ModemManager no es quien fuerza QMUX en ese arranque.
+La selección ya viene determinada por el estado persistente o por el proceso
+interno del módem.
+
+Un apagado completo del portátil antes de ese arranque tampoco cambió el
+resultado. Aún no sabemos si el módulo conserva alimentación auxiliar durante
+el apagado o si, tras un arranque realmente frío, `mbimd` selecciona igualmente
+QMUX a partir de la NVM.
+
+### 5.10. Reinicios y cortes USB descartados
+
+Se probaron reinicios del dispositivo y ciclos del puerto del concentrador
+USB. El módem desapareció y volvió a enumerarse, pero `MBIM_OPEN` siguió
+fallando.
+
+Conclusión: cortar o reiniciar únicamente el enlace USB no reinicia
+necesariamente el procesador de aplicaciones del módem ni su `mbimd`. No se
+deben repetir ciclos del concentrador como si fueran un corte físico del
+módulo.
+
+### 5.11. Investigación ACPI, BIOS y controlador EC
+
+Se inspeccionaron las tablas ACPI en ejecución y la cápsula de BIOS Lenovo.
+La BIOS contiene secuencias `WFWU` relacionadas con WWAN. Se ejecutó una sola
+vez, de forma controlada, la secuencia OEM observada:
+
+```text
+88-66-44-33-55-77
+```
+
+También se probó el valor de apagado `0x88`, manteniendo intacto el enlace USB
+durante diez segundos, y después se restauró `0x77`.
+
+Resultados:
+
+- el valor `0x88` no hizo desaparecer el dispositivo USB;
+- la nueva enumeración vista en la prueba completa procedía del ciclo del
+  puerto USB, no de `WFWU`;
+- el transporte continuó rechazando `MBIM_OPEN`;
+- `ec_sys.write_support` volvió a `N` y así permanece.
+
+La evidencia indica que esa secuencia gobierna una topología WWAN PCIe que no
+corresponde a esta EM061K conectada por USB. No debe repetirse ni debe volver a
+habilitarse la escritura del EC para este problema.
+
+### 5.12. Firmware OEM localizado y analizado
+
+Existe en la caché local de `fwupd` el paquete Lenovo firmado:
+
+```text
+/home/<USUARIO>/.cache/gnome-software/fwupd/
+0c8e154a5ec1f7daf10189ab74dd837e1018823f051d13a2c613647f1832ebfc-
+EM061KGLAAR01A02M2G_01.017.01.017.cab
+```
+
+Datos comprobados:
+
+```text
+SHA-256: 0c8e154a5ec1f7daf10189ab74dd837e1018823f051d13a2c613647f1832ebfc
+Tamaño:  83171378 bytes
+```
+
+Dentro del CAB existe `firmware.zip`; éste contiene, entre otras imágenes,
+`sdxnightjar-sysfs.ubi`. La imagen se extrajo temporalmente y permitió analizar
+`mbimd`, `ql_qmi_service` y los objetos de los servicios QMI. Se confirmó que
+la ruta AT interna real es `/dev/at_mdm0` y que QDU/CID 8 sólo es accesible si
+primero se abre MBIM. Los directorios temporales se borraron al devolver Debian
+al estado limpio.
+
+No se ha flasheado el firmware `_01.017`. El módem sigue ejecutando `_01.015`.
+El actualizador normal necesita MBIM o un puerto de diagnóstico/descarga que la
+composición actual no publica.
+
+### 5.13. Servicios QMI propietarios analizados
+
+El firmware contiene un servicio local `0xE4`, implementado por
+`ql_qmi_service`, con operaciones de apertura, tamaño, lectura, escritura,
+cierre, borrado, posicionamiento e información de archivos. Ese proceso puede
+alcanzar `/dev/at_mdm0`, pero el servicio no está publicado hacia el USB actual:
+CTL enumera 28 servicios sin incluir `0xE4` y reservar un cliente devuelve QMI
+error 31, `InvalidServiceType`.
+
+También se analizó el servicio externo `0x4D`. Su consulta de mensajes
+soportados devuelve error 57 y el objeto localizado en el firmware sólo define
+una petición `0x003e` para controlar un flujo y una indicación `0x003f` de datos
+grandes. No es un canal AT ni una operación de cambio de composición.
+
+Por tanto:
+
+- el script no es una herramienta de producción;
+- no se deben ejecutar sus acciones `consultar` ni `cambiar`;
+- tampoco se debe sustituir simplemente `/dev/smd8` por `/dev/at_mdm0`;
+- primero hay que identificar el protocolo real del servicio mediante el
+  firmware o documentación de Quectel.
+
+### 5.14. Procedimiento FCC/DPR oficial de Lenovo
+
+El repositorio oficial actual de Lenovo incluye expresamente la combinación
+ThinkPad L14 Gen 6 + Quectel EM061K y exige kernel 6.5 o posterior y
+ModemManager 1.22 o posterior. Este Debian cumple las versiones, pero el
+instalador sólo implementa ramas para Ubuntu y Fedora; en Debian imprime
+`No need to copy files` y termina sin instalar.
+
+La regla `2c7c:6008` ejecuta `DPR_Fcc_unlock_service`. El binario busca primero
+un nodo MBIM como `/dev/wwan0mbim0` o `/dev/cdc-wdm*` y carga
+`libmbimtools.so`. La composición actual no crea ninguno, así que el helper FCC
+no puede reparar `usbnet=0`: actúa después de que MBIM ya esté disponible. No se
+instaló el paquete. `/opt/fcc_lenovo` sólo contiene dos directorios vacíos
+antiguos y no pertenece a ningún paquete Debian.
+
+`fwupd` tampoco enumera la EM061K como dispositivo actualizable en esta
+composición. El paquete Windows OEM `_01.017` está en la lista blanca para la
+versión `_01.015`, pero su herramienta cambia a modo 9008 y utiliza
+Sahara/Firehose. Sin un procedimiento oficial para Debian y una recuperación
+validada, no se debe ejecutar ni adaptar ese flasheo.
+
+### 5.15. Traducción exacta del desbloqueo FCC de Lenovo
+
+Tras la negativa de Quectel, que remite el soporte a Lenovo, y la negativa de
+Lenovo a dar soporte para Debian 13, se reconstruyó la operación a partir del
+helper y del firmware OEM local.
+
+El Device Service que utiliza Lenovo es
+`{11223344-5566-7788-99AA-BBCCDDEEFF11}`, CID `1`, con una carga de cuatro
+bytes `01 00 00 00`. Dentro de `mbimd` esa orden se traduce al servicio QMI
+local Quectel `0xE3`, mensaje `0x003F`. La petición QMI codificada contiene un
+único TLV: `01 01 00 01`; la consulta usa `01 01 00 02`.
+
+El objeto IDL extraído de `libqmiservices.so.1.0.0` confirma que `0xE3` es el
+servicio Quectel Common, versión 6.1. Sin embargo, no está publicado hacia
+ninguno de los dos transportes USB QMUX:
+
+- MI_02 rechaza la reserva de cliente `0xE3` con `InvalidServiceType (31)`;
+- MI_00, mediante `qmi_wwan`, devuelve exactamente el mismo error;
+- CTL tampoco incluye `0xE3` entre los 28 servicios anunciados.
+
+Por tanto, conocer la trama exacta no permite enviarla directamente desde el
+host. No se deben inventar CID ni enviar el mensaje sin una reserva válida.
+
+### 5.16. Causa persistente más probable del estado `low-power`
+
+El firmware de banda base contiene `AT+QCFG="fcc_enable"` y la ruta EFS
+`/nv/item_files/Thin_UI/enable_thin_ui_cfg`. También contiene el manejador
+`quec_comm_qmi_rf_on_req`, que es el destino de la orden FCC anterior y trata
+de pasar a `CFUN=1` cuando `W_DISABLE` lo permite.
+
+Quectel ha confirmado públicamente en casos equivalentes que el valor `00` de
+`enable_thin_ui_cfg` provoca el arranque en modo de baja potencia/`CFUN=4` y
+que `01` significa modo en línea. La reparación indicada por Quectel es leer
+primero el valor y, si es `00`, escribir una sola vez `01` y reiniciar el
+módulo:
+
+```text
+AT+QNVFR="/nv/item_files/Thin_UI/enable_thin_ui_cfg"
+AT+QNVFW="/nv/item_files/Thin_UI/enable_thin_ui_cfg",01
+```
+
+Esto encaja con el estado observado (`low-power`, `HW restricted: no`) y con
+el rechazo de DMS al intentar pasar a `online`. Sigue faltando un puerto AT
+real: ni MI_00 ni MI_02 pueden transportar estas órdenes en `usbnet=0`.
+
+### 5.17. Configuración USB persistente y actualizador OEM
+
+`AT+QCFG="usbnet"` escribe el elemento 0 de `/proc/quec_rawdata`: una
+estructura binaria de 236 bytes. No es correcto sustituirla por un archivo de
+texto ni escribir sólo un byte sin conocer y conservar la estructura completa.
+
+El XML oficial de actualización `_01.017` ordena borrar la zona `rawdata`
+(sectores 13952--14463) antes de flashear. Esto podría restaurar valores por
+defecto, pero `QServiceEM061KGL.exe` sólo puede iniciar la descarga desde un
+dispositivo MBIM o continuar si el módulo ya está en EDL/9008. La composición
+actual no ofrece ninguna de esas dos entradas. No se inició el flasheo.
+
+Los servicios externos `0x30`, `0x31`, `0x36`, `0x44` y `0x4D` también fueron
+clasificados o consultados de forma no destructiva. Ninguno ofrece ejecución
+AT, acceso por nombre a EFS ni escritura de `quec_rawdata`.
+
+### 5.18. Cómo se entró en RmNet desde Debian y por qué la vuelta no es simétrica
+
+El historial de órdenes local conserva varias ejecuciones anteriores como:
+
+```text
+mbimcli -d /dev/cdc-wdm1 --quectel-set-command='at,...'
+```
+
+En aquel momento la tarjeta publicaba MBIM y `cdc_mbim` creaba
+`/dev/cdc-wdm1`. `mbimcli` encapsulaba AT en el Device Service QDU/CID 8 de
+Quectel. Esa es la ruta por la que Debian pudo guardar el modo RmNet.
+
+El nodo actual puede llamarse también `/dev/cdc-wdm1`, pero lo crea
+`qmi_wwan` y transporta QMUX/QMI. El nombre del archivo de dispositivo no
+identifica el protocolo. Después de guardar `usbnet=0`, los descriptores MBIM
+y el Device Service QDU desaparecieron; por eso repetir ahora el mismo
+`mbimcli --quectel-set-command` no llega al intérprete AT.
+
+Se comprobó además la única posible omisión de las pruebas iniciales. Las
+pruebas de arranque anteriores dirigían `MBIM_OPEN` a MI_02. El 16 de agosto
+de 2026 se realizó un nuevo corte selectivo de la ranura WWAN, con
+ModemManager detenido y las interfaces sin controlador, y se envió como primer
+mensaje `MBIM_OPEN` por MI_00, que era la interfaz de control en la composición
+MBIM original. La lectura terminó en `EPIPE`; no se envió ninguna orden AT ni
+se modificó la NVM. La limpieza restauró `qmi_wwan` y ModemManager.
+
+Conclusión: que la ida se ejecutase desde Debian no implica que la composición
+RmNet conserve el mismo canal para la vuelta. Es una transición persistente
+reversible mediante AT, pero el propio cambio elimina del USB el transporte AT
+usado para ordenarla.
+
+## 6. Resumen de pruebas y decisiones
+
+| Prueba o vía | Estado | Decisión |
+|---|---|---|
+| `qmi_wwan` con copia DTR `2c7c:0121` | Funciona como rescate QMI | Útil sólo para consultas controladas |
+| Alta genérica `2c7c 6008` | Crea nodos, pero QMI expira | No repetir |
+| Puerto AT mediante `option` | No responde | Descartado |
+| AT directo por MI_02 | No responde | Descartado |
+| QMI ATR/GAS/Sierra | No implementados | Descartado |
+| DMS `online`/`offline`/`reset` | Error 47 | No repetir |
+| MBIM sobre una sesión QMUX | No funciona | Descartado |
+| Primer `MBIM_OPEN` por MI_02 sin ModemManager | `EPIPE` | La carrera con Linux queda descartada |
+| Primer `MBIM_OPEN` por MI_00 tras corte selectivo | `EPIPE`; ninguna orden AT enviada | La interfaz de control original tampoco recupera MBIM desde RmNet |
+| Reinicio o alimentación del puerto USB | Sólo reinicia el enlace | No repetir como supuesto reinicio del módulo |
+| Escritura EC `WFWU` | No corta el USB de esta tarjeta | Descartada; no repetir |
+| QSwitch/Windows/Wine | Necesita MBIM previamente | Fuera del alcance |
+| Flasheo o EDL sin procedimiento oficial | Riesgo alto y canal ausente | Prohibido por ahora |
+| QDU MBIM/CID 8 | Formato confirmado estáticamente | Vía preferida si se abre MBIM |
+| Ciclo desactivar/reactivar WWAN en BIOS | El USB desaparece, pero el primer `MBIM_OPEN` posterior termina en `EPIPE` | El corte es real, pero no habilita MBIM; no repetir |
+| FCC Lenovo traducido a QMI `0xE3/0x003F` | Trama exacta conocida; MI_00 y MI_02 rechazan el servicio | No se puede enviar por la composición USB actual |
+| EFS `Thin_UI/enable_thin_ui_cfg` | `00` explica `low-power`; `01` es modo online | Reparación probable, pendiente de un puerto AT real |
+| `quec_rawdata`/USB | Estructura persistente de 236 bytes | No escribir a ciegas |
+| Análisis del firmware OEM | Agotadas las rutas USB publicadas | La siguiente intervención requiere acceso AT/diagnóstico físico real |
+
+## 7. Cosas por hacer en Debian
+
+### 7.1. Prioridad 1: comprobar si la BIOS corta realmente la alimentación WWAN
+
+Esta es la siguiente prueba menos invasiva y con mayor valor. Debe hacerse en
+dos fases para distinguir un verdadero corte de una opción que sólo oculta el
+dispositivo.
+
+#### Fase A: arrancar una vez con WWAN deshabilitada
+
+1. Entrar en la BIOS con `F1`.
+2. Localizar `Security -> I/O Port Access -> Wireless WAN/WWAN` o la opción
+   equivalente.
+3. Cambiarla a `Disabled`, guardar y dejar que Debian arranque.
+4. En Debian, comprobar:
+
+```bash
+lsusb -d 2c7c:6008
+find /sys/bus/usb/devices -maxdepth 2 -name idVendor -print
+```
+
+Interpretación:
+
+- Si `2c7c:6008` sigue presente, la opción no corta esta ruta USB y la prueba
+  deja de ser prioritaria.
+- Si desaparece, la BIOS sí controla la presencia o alimentación del módulo y
+  merece la pena probar la reactivación como arranque realmente frío.
+
+Resultado del 15 de agosto de 2026: el usuario completó esta fase y confirmó
+que `2c7c:6008` desaparece al arrancar con WWAN deshabilitada. La prueba queda
+superada. Cambiar `WirelessWANAccess` con `fwupdmgr` mientras Debian ya está en
+ejecución sí modifica el valor guardado en la BIOS, pero no desconecta en
+caliente el dispositivo USB; el cambio efectivo requiere pasar de nuevo por el
+firmware/arranque.
+
+#### Fase B: reactivar WWAN sin permitir clientes QMI de Debian
+
+Antes de reactivar WWAN, hay que preparar un arranque en el que ModemManager no
+acceda al módem. Para no reinstalar servicios persistentes, se puede añadir una
+sola vez en GRUB, editando temporalmente la línea del kernel:
+
+```text
+systemd.mask=ModemManager.service
+```
+
+Ese parámetro sólo afecta a ese arranque. Como ya no existe una regla de
+rescate y `qmi_wwan` no reconoce nativamente `2c7c:6008`, MI_00 debería quedar
+sin controlador.
+
+Secuencia:
+
+1. Apagar completamente con WWAN todavía deshabilitada.
+2. Entrar de nuevo en la BIOS, habilitar WWAN y guardar.
+3. En GRUB, añadir temporalmente `systemd.mask=ModemManager.service`.
+4. Arrancar Debian.
+5. Verificar que ModemManager está inactivo, que no existe `qmi-proxy` y que
+   MI_00/MI_02 no tienen controlador.
+6. Enviar únicamente `MBIM_OPEN` por MI_02.
+7. Si responde, enviar sólo la consulta QDU/CID 8
+   `AT+QCFG="usbnet"` y guardar toda la respuesta.
+
+El script
+[`prueba-arranque-mbim-em061k.py`](./prueba-arranque-mbim-em061k.py) contiene
+la implementación corregida de MBIM y QDU. Ya escribe el resultado sólo en
+`/run`, no espera la antigua marca de una unidad systemd y rechaza una prueba si
+el journal muestra actividad de `qmi_wwan` desde la última enumeración USB. No
+está instalado ni se ejecuta automáticamente.
+
+Para proteger el siguiente arranque se detuvo y deshabilitó temporalmente la
+unidad original, y se enmascararon tanto `ModemManager.service` como su alias
+`dbus-org.freedesktop.ModemManager1.service`.
+
+Resultado del 16 de agosto de 2026: el arranque tuvo un `boot_id` nuevo, WWAN
+estaba habilitada, ModemManager seguía enmascarado, no existía `qmi-proxy`,
+MI_00 y MI_02 no tenían controlador y el journal no contenía actividad QMI. La
+primera transferencia al módem fue `MBIM_OPEN` por MI_02. No se recibió
+`MBIM_OPEN_DONE` y la lectura terminó por tiempo agotado con `EPIPE`. No llegó a
+enviarse la consulta QDU/CID 8 ni ninguna escritura AT. Esto descarta también
+que el estado QMUX se deba a que el enlace USB no hubiera sufrido un corte real.
+
+Tras la prueba se restauró la unidad original con:
+
+```bash
+sudo systemctl unmask ModemManager.service \
+  dbus-org.freedesktop.ModemManager1.service
+sudo systemctl enable --now ModemManager.service
+```
+
+### 7.2. Si la consulta QDU devuelve exactamente `usbnet=0`
+
+Sólo en ese caso se preparará una operación separada y con estas salvaguardas:
+
+1. Confirmar de nuevo el VID:PID y la identidad del equipo.
+2. Mantener ModemManager detenido durante la sesión exclusiva.
+3. Consultar y registrar el valor inicial.
+4. Enviar `AT+QCFG="usbnet",2` una sola vez.
+5. Exigir una respuesta AT terminada en `OK`.
+6. Volver a consultar y exigir que devuelva `usbnet=2`.
+7. Sólo entonces solicitar `AT+CFUN=1,1` o realizar el reinicio documentado del
+   módulo.
+8. Esperar la nueva enumeración y comprobar los descriptores, no sólo el PID.
+
+Si la escritura no devuelve `OK`, no se debe reiniciar ni repetir a ciegas.
+
+### 7.3. Prioridad 2: completar el análisis del firmware OEM en Debian
+
+Si el ciclo desde BIOS no habilita MBIM, el siguiente trabajo debe ser estático
+y no modificar el módem:
+
+1. Extraer de nuevo el CAB y `firmware.zip` en un directorio temporal.
+2. Extraer `sdxnightjar-sysfs.ubi` con `ubi_reader`, instalado sólo en un
+   entorno temporal de usuario.
+3. Localizar en el sistema de archivos extraído:
+   - `/usr/bin/mbimd`;
+   - configuraciones de puertos QMI y SMD;
+   - demonios de servicios QMI propietarios;
+   - referencias a `/dev/at_mdm0`, `usbnet`, `QCFG`, `subsys`, `restart`,
+     `reboot`, `QDU` y `0xE4`.
+4. Desensamblar las funciones que registran el servicio `0xE4` para conocer
+   mensajes y TLV reales.
+5. Seguir la lógica que decide QMUX frente a MBIM y determinar si existe una
+   orden de reinicio del `mbimd` o del subsistema del módem.
+6. Buscar primero mensajes de consulta sin efectos; no probar escrituras hasta
+   conocer su estructura y semántica.
+
+Preguntas concretas que debe resolver el análisis:
+
+- ¿Qué proceso implementa realmente el servicio QMI `0xE4`?
+- ¿Existe una operación documentable para abrir `/dev/at_mdm0` desde QMI?
+- ¿Existe una operación para reiniciar sólo `mbimd` y devolver su clasificador
+  al estado inicial?
+- ¿El clasificador consulta directamente la NVM y fuerza QMUX cuando
+  `usbnet=0`, haciendo imposible que `MBIM_OPEN` gane la selección?
+- ¿Qué mecanismo usa el actualizador OEM para reiniciar el procesador del
+  módem después de una descarga válida?
+
+### 7.4. Prioridad 3: identificar una operación QMI propietaria documentada
+
+Una operación QMI sólo se probará si aparece confirmada por al menos una de
+estas fuentes:
+
+- implementación inequívoca en el firmware OEM exacto;
+- código fuente oficial de Quectel o Qualcomm aplicable;
+- documentación proporcionada por Quectel para la EM061K;
+- captura de una herramienta oficial usando la misma versión de firmware.
+
+La prueba inicial debe ser de sólo lectura. No se inventarán identificadores de
+mensaje, CID, TLV, rutas internas ni cargas binarias.
+
+No existe un servicio QMI QDU equivalente al Device Service QDU de MBIM. El
+tipo de servicio QMI `0x1A` es WDA y gestiona el formato de datos; no es una
+entrada de descarga. Las herramientas libqmi instaladas tampoco ofrecen un
+grupo QDU. Por tanto, no se debe inventar una orden `0x1A` para imitar la
+operación MBIM de reinicio en EDL.
+
+### 7.5. Prioridad 4: actualización OEM, sólo si aparece un canal compatible
+
+El paquete `_01.017` es más reciente que el `_01.015` instalado, pero tener la
+imagen correcta no basta. Antes de actualizar deben cumplirse todas estas
+condiciones:
+
+- confirmar que el paquete pertenece exactamente a este modelo y SKU;
+- disponer de una ruta de actualización que el módem publique realmente;
+- entender el mecanismo de recuperación ante un corte;
+- conservar alimentación estable;
+- verificar firmas e integridad;
+- no forzar EDL, Firehose ni puntos de prueba desconocidos.
+
+Mientras no exista MBIM, puerto de diagnóstico o procedimiento oficial Debian,
+el firmware no se flasheará.
+
+### 7.6. Verificación posterior al cambio
+
+Después de una eventual escritura correcta y reinicio:
+
+```bash
+lsusb -d 2c7c:6008
+lsusb -t
+usb-devices
+ls -l /dev/cdc-wdm* 2>/dev/null
+ip -brief link
+```
+
+Luego, con el nodo real descubierto en ese arranque:
+
+```bash
+sudo mbimcli -p -d /dev/cdc-wdmX --query-device-caps
+mmcli -L
+```
+
+Sólo después se estudiará la instalación en Debian del helper FCC/DPR oficial
+de Lenovo y se recreará un único perfil GSM con la APN adecuada.
+
+## 8. Acciones que no deben repetirse
+
+- No volver a asociar `option` para fabricar un `ttyUSB0` ficticio.
+- No repetir DMS `online`, `offline` o `reset`: ya devuelven error 47.
+- No repetir las extensiones ATR, GAS o Sierra ya rechazadas.
+- No considerar el rescate `qmi_wwan` una conversión a MBIM.
+- No instalar de nuevo el servicio automático de rescate mientras se estudie
+  el primer protocolo del arranque.
+- No repetir ciclos del puerto USB esperando reiniciar el procesador interno.
+- No volver a escribir el registro EC `WFWU`.
+- No ejecutar `cambiar-usbnet-em061k.py consultar` ni `cambiar` con el protocolo
+  especulativo `0xE4`.
+- No introducir valores `CID/Data` inventados en herramientas de Quectel.
+- No ejecutar restablecimientos de fábrica.
+- No flashear firmware genérico, no forzar EDL y no puentear puntos de prueba.
+- No modificar PIN, PIN2, FDN ni datos de la SIM durante el cambio de
+  composición.
+
+## 9. Reglas para cada nueva prueba
+
+1. Registrar antes el estado de ModemManager, procesos QMI, controladores USB y
+   composición.
+2. Detener temporalmente ModemManager cuando se necesite acceso exclusivo y
+   comprobar que no quede `qmi-proxy`.
+3. Usar una sola solicitud por hipótesis y capturar petición, respuesta y
+   tiempo de espera.
+4. Separar consultas inocuas de escrituras persistentes.
+5. Verificar siempre la identidad `2c7c:6008`; no reutilizar ciegamente rutas
+   como `3-4` o `/dev/cdc-wdm1`.
+6. Restaurar ModemManager y cualquier cambio temporal al terminar.
+7. No instalar otra unidad systemd persistente sin documentar antes su motivo
+   y su procedimiento de retirada.
+8. Mantener `ec_sys.write_support=N`.
+9. No guardar PIN, PUK, IMSI, ICCID ni otros secretos en resultados o archivos
+   Markdown.
+
+## 10. Archivos locales relevantes
+
+| Archivo | Uso actual |
+|---|---|
+| [`DesbloqueoYActivaciónDeWWAN0EnDebian.md`](./DesbloqueoYActivaciónDeWWAN0EnDebian.md) | Historial amplio de SIM, QMI y activación; contiene secciones de estado ya superadas por la limpieza |
+| [`ReflasheoEM061KGLDesdeDebian.md`](./ReflasheoEM061KGLDesdeDebian.md) | Auditorías de fases 1 y 1.5: CAB OEM, mapa Firehose, ruta MBIM QDU -> EDL, emulación, riesgos y condiciones previas; no autoriza ejecutarlo |
+| [`cambiar-usbnet-em061k.py`](./cambiar-usbnet-em061k.py) | Prototipo QMI `0xE4`; no usar para consultar ni cambiar |
+| [`prueba-arranque-mbim-em061k.py`](./prueba-arranque-mbim-em061k.py) | Sonda manual de MBIM/QDU; usa sólo `/run`, comprueba el journal y no está instalada |
+| [`prueba-temporal-ciclo-em061k.py`](./prueba-temporal-ciclo-em061k.py) | Registro ejecutable de pruebas USB/EC ya descartadas; no volver a ejecutar |
+
+No queda ningún archivo `.service` en el proyecto ni ninguna unidad
+personalizada instalada en Debian.
+
+## 11. Próximo paso concreto
+
+Las peticiones de soporte a Quectel y Lenovo ya están agotadas. El cambio
+original sí se hizo desde Debian, pero mientras todavía existía MBIM/QDU.
+Tampoco queda una escritura segura que pueda hacerse por los dos transportes
+USB publicados en la composición RmNet actual.
+
+La siguiente intervención con una relación riesgo/beneficio razonable es sacar
+el módulo y conectarlo a una placa de evaluación o adaptador específico que
+exponga un **UART AT real** de la EM061K (no basta un adaptador M.2--USB normal).
+Con ese canal se debe:
+
+1. leer `enable_thin_ui_cfg` y guardar la respuesta;
+2. escribir `01` únicamente si la lectura devuelve exactamente `00`;
+3. consultar `AT+QCFG="usbnet"`;
+4. cambiar a `usbnet=2` únicamente si devuelve exactamente `0`;
+5. reiniciar el módulo y verificar MBIM antes de devolverlo al portátil.
+
+La alternativa íntegramente desde Debian es entrar en EDL y aplicar el paquete
+OEM completo, pero implica riesgo de dejar el módulo sin arrancar. La fase 1
+de preparación está documentada en
+[`ReflasheoEM061KGLDesdeDebian.md`](./ReflasheoEM061KGLDesdeDebian.md): el CAB
+oficial `_01.017`, sus firmas y su mapa Firehose son coherentes, incluida la
+orden especial de Quectel sobre `rawdata`. La fase 1.5 confirmó en emulación
+que fwupd selecciona este CAB con la identidad exacta
+`ROW_GENERIC_3GPP`. También identificó la ruta oficial de esta tarjeta:
+MBIM QDU -> EDL -> Sahara/Firehose.
+
+El bloqueo real es el transporte. ModemManager omite por diseño la identidad
+de operador en Quectel QMI y fwupd no implementa Firehose/Sahara desde un
+puerto QMI; la composición actual tampoco publica MBIM, QCDM ni AT. Añadir o
+forzar la GUID no resolvería esa ausencia. No hay además una entrada física EDL
+pública y validada para la EM061K-GL. No se debe iniciar EDL ni el flasheo
+hasta conseguir una entrada reproducible, verificar la recuperación y recibir
+autorización separada para la escritura.
+Mientras no exista acceso AT o EDL real, repetir BIOS, USB, DMS, ATR o mensajes
+QMI no puede atravesar la barrera ya demostrada.
+
+## 12. Referencias técnicas
+
+- [Lenovo: FCC and DPR unlock for Lenovo PCs](https://github.com/lenovo/lenovo-wwan-unlock)
+- [Lenovo: guía de habilitación WWAN en Linux](https://download.lenovo.com/pccbbs/mobiles_pdf/wwan-enablement-on-Linux.pdf)
+- [ModemManager: procedimiento de desbloqueo FCC](https://modemmanager.org/docs/modemmanager/fcc-unlock/)
+- [Quectel EM061K-GL](https://www.quectel.com/product/lte-a-em061k-gl/)
+- [Quectel: manual AT de EG06xK/Ex120K/EM06xK](https://forums.quectel.com/uploads/short-url/zwVbq0bdsIXR1qTexLq478k8enT.pdf)
+- [Quectel: caso de EM061K bloqueada tras seleccionar `usbnet=0`](https://forums.quectel.com/t/firmware-request-em061k-gl/54571)

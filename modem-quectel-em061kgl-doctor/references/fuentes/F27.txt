@@ -1,0 +1,87 @@
+[
+  {
+    "ruta": "artefactos/EM061K-GL-Hardware-Design.pdf",
+    "bytes": 2094601,
+    "sha256": "e18f512a90287586c1ed3ebefb801bebea545d9269a3ac4d2c2df14e90adb322"
+  },
+  {
+    "ruta": "artefactos/EM061K-GL-fotos-internas-FCC.pdf",
+    "bytes": 403846,
+    "sha256": "2c15de05185e5f9c13332dabb66499086f4c0ea65762d97fa8e2eb744b0df875"
+  },
+  {
+    "ruta": "artefactos/EM061KGLAAR01A02M2G_01.015.01.015.cab",
+    "bytes": 83140362,
+    "sha256": "d81ba1913b5b7c898f06020d85fe0a7b6d322d94de390e817906c377437543f3"
+  },
+  {
+    "ruta": "extraidos015/kernel015.elf",
+    "bytes": 22119204,
+    "sha256": "6eede4f0521706264884bf9d0f99b471485464f40065ae972de5efab01e48854"
+  },
+  {
+    "ruta": "extraidos015/rootfs/etc/initscripts/usb",
+    "bytes": 14801,
+    "sha256": "a03b030637c8bc976fcdcf3bbaa006b996482155418c82cf523928f5332ec2b0"
+  },
+  {
+    "ruta": "extraidos015/rootfs/lib/systemd/system/mbimd.service",
+    "bytes": 770,
+    "sha256": "69263b1816ad5c66118bcbb2db4bf73eaf85124e62ae4c6508fa3fba2505072a"
+  },
+  {
+    "ruta": "extraidos015/rootfs/lib/systemd/system/qmuxbridged.service",
+    "bytes": 366,
+    "sha256": "03f693572f2023b8da32302267617e62332f960e67bc5b9f4af808e173955940"
+  },
+  {
+    "ruta": "extraidos015/rootfs/lib/systemd/system/qtid.service",
+    "bytes": 589,
+    "sha256": "a465c85d0476afad8fb0fde168e29e1c3f10daff27433dfdb3b296c422b28be0"
+  },
+  {
+    "ruta": "extraidos015/rootfs/sbin/usb/compositions/Quectel",
+    "bytes": 3408,
+    "sha256": "4b97fe137aacd5a52f14aabfc57116f451ef5abe1572c1b3b0e89ae32c64b5e8"
+  },
+  {
+    "ruta": "extraidos015/rootfs/usr/bin/mbimd",
+    "bytes": 1944788,
+    "sha256": "4b6ca370e1d3a7cfd51686b99acf961f38acf7d77583f57b2828d08d1b45be70"
+  },
+  {
+    "ruta": "extraidos015/rootfs/usr/bin/ql_qmi_service",
+    "bytes": 13808,
+    "sha256": "76dffd861b325bdb6ff84023a0693a95fa3e11964762230e0ea5fba775da74af"
+  },
+  {
+    "ruta": "extraidos015/rootfs/usr/bin/ql_usbcfg",
+    "bytes": 5556,
+    "sha256": "307d8f93b4f638cf3cb10d41e764a606aafdd8c3ee3d3435307aa84a6af17ba6"
+  },
+  {
+    "ruta": "extraidos015/rootfs/usr/bin/qmuxbridge",
+    "bytes": 42428,
+    "sha256": "5174dc9f2d9c821590d99dce4ac3924ce07bc69f549e3e8a8905a95c83d5ff90"
+  },
+  {
+    "ruta": "extraidos015/rootfs/usr/bin/qti",
+    "bytes": 163812,
+    "sha256": "38e8461fcfd51f9e13bc12000916574d4e5d241f54c714c6e5a7e84da2f9d24d"
+  },
+  {
+    "ruta": "extraidos015/rootfs/usr/bin/usb_composition_switch",
+    "bytes": 5520,
+    "sha256": "7d66ed0adf1aef44d7babd116903bd3fe6a0faea9f47fa3af7ec5c1661fbd6b7"
+  },
+  {
+    "ruta": "extraidos015/rootfs/usr/lib/libql_usb.so.1.0.0",
+    "bytes": 9456,
+    "sha256": "3256fd3b6e62e88a58db1b39e7f23b5d371ff2d7f6e4791f6c27563c5fa94ff3"
+  },
+  {
+    "ruta": "extraidos015/sdxnightjar-boot.img",
+    "bytes": 8341504,
+    "sha256": "d7763f5a6dfdc9bf9f0a6cee2e77f89d1eb1dc45dedc882b1ae8257c20307c9c"
+  }
+]

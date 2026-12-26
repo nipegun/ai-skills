@@ -1,0 +1,4 @@
+interface:
+  display_name: "Web Frontend Designer (SaaS Dark)"
+  short_description: "Diseña dashboards SaaS en modo oscuro"
+  default_prompt: "Use $web-frontend-designer-saas-dark para diseñar un dashboard o panel SaaS en modo oscuro."

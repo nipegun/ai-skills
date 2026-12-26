@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Envía una sola vez la orden QCDM de entrada EDL a la EM061K-GL.
+
+Esta utilidad es deliberadamente distinta de ``sonda-qcdm-em061k.py``:
+la trama enviada (``4b 65 01 00 54 0f 7e``) puede sacar el módem de su modo
+normal y hacerlo enumerar como Qualcomm EDL 05c6:9008. No borra ni programa
+la NAND por sí sola y nunca reintenta automáticamente.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ctypes
+import errno
+import fcntl
+import os
+import struct
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+
+VID_QUECTEL = 0x2C7C
+PID_EM061K = 0x6008
+VID_QUALCOMM = 0x05C6
+PID_EDL = 0x9008
+ORDEN_QCDM_EDL = bytes.fromhex("4b650100540f7e")
+
+
+class TransferenciaControlUsb(ctypes.Structure):
+    _fields_ = [
+        ("tipo_solicitud", ctypes.c_ubyte),
+        ("solicitud", ctypes.c_ubyte),
+        ("valor", ctypes.c_ushort),
+        ("indice", ctypes.c_ushort),
+        ("longitud", ctypes.c_ushort),
+        ("espera_ms", ctypes.c_uint),
+        ("datos", ctypes.c_void_p),
+    ]
+
+
+def ioc(direccion: int, tipo: int, numero: int, tamano: int) -> int:
+    return (direccion << 30) | (tamano << 16) | (tipo << 8) | numero
+
+
+USBDEVFS_CONTROL = ioc(3, ord("U"), 0, ctypes.sizeof(TransferenciaControlUsb))
+USBDEVFS_CLAIMINTERFACE = ioc(2, ord("U"), 15, ctypes.sizeof(ctypes.c_uint))
+USBDEVFS_RELEASEINTERFACE = ioc(2, ord("U"), 16, ctypes.sizeof(ctypes.c_uint))
+
+
+def buscar_usb(vid_buscado: int, pid_buscado: int) -> tuple[Path, str] | None:
+    for dispositivo in sorted(Path("/sys/bus/usb/devices").glob("*")):
+        try:
+            vid = int((dispositivo / "idVendor").read_text().strip(), 16)
+            pid = int((dispositivo / "idProduct").read_text().strip(), 16)
+            bus = int((dispositivo / "busnum").read_text().strip())
+            numero = int((dispositivo / "devnum").read_text().strip())
+        except (FileNotFoundError, PermissionError, ValueError):
+            continue
+        if (vid, pid) == (vid_buscado, pid_buscado):
+            return dispositivo.resolve(), f"/dev/bus/usb/{bus:03d}/{numero:03d}"
+    return None
+
+
+def comprobar_entorno(dispositivo: Path, transporte: str) -> None:
+    if os.geteuid() != 0:
+        raise RuntimeError("Debe ejecutarse como root")
+    fabricante = Path("/sys/class/dmi/id/sys_vendor").read_text().strip()
+    producto = Path("/sys/class/dmi/id/product_name").read_text().strip()
+    if (fabricante, producto) != ("LENOVO", "21SECTO1WW"):
+        raise RuntimeError(f"Equipo no validado: {fabricante} {producto}")
+    if subprocess.run(
+        ["systemctl", "is-active", "--quiet", "ModemManager.service"]
+    ).returncode == 0:
+        raise RuntimeError("ModemManager debe estar detenido")
+    if subprocess.run(
+        ["pgrep", "-x", "qmi-proxy"], stdout=subprocess.DEVNULL
+    ).returncode == 0:
+        raise RuntimeError("qmi-proxy continúa activo")
+
+    nombre = dispositivo.name
+    interfaz_0 = dispositivo / f"{nombre}:1.0"
+    interfaz_2 = dispositivo / f"{nombre}:1.2"
+    if (interfaz_0 / "interface").read_text().strip() != "RmNet":
+        raise RuntimeError("MI_00 no publica RmNet")
+    if (interfaz_2 / "interface").read_text().strip() != "GPS":
+        raise RuntimeError("MI_02 no publica GPS")
+    enlace_driver = interfaz_0 / "driver"
+    if transporte == "wdm" and not enlace_driver.exists():
+        raise RuntimeError("MI_00 debe seguir asociado a qmi_wwan para usar WDM")
+    if transporte in {"mi00", "mi02"} and enlace_driver.exists():
+        raise RuntimeError("MI_00 debe estar desasociado antes del acceso USB directo")
+
+
+def enviar_wdm(ruta: str) -> None:
+    fd = os.open(ruta, os.O_RDWR | os.O_EXCL | os.O_NONBLOCK | os.O_CLOEXEC)
+    try:
+        escritos = os.write(fd, ORDEN_QCDM_EDL)
+        if escritos != len(ORDEN_QCDM_EDL):
+            raise RuntimeError(f"Escritura WDM incompleta: {escritos} bytes")
+    finally:
+        os.close(fd)
+
+
+def enviar_control_usb(ruta: str, interfaz: int) -> None:
+    fd = os.open(ruta, os.O_RDWR | os.O_CLOEXEC)
+    argumento = bytearray(struct.pack("I", interfaz))
+    reclamada = False
+    buffer = ctypes.create_string_buffer(ORDEN_QCDM_EDL, len(ORDEN_QCDM_EDL))
+    transferencia = TransferenciaControlUsb(
+        0x21,
+        0x00,
+        0,
+        interfaz,
+        len(ORDEN_QCDM_EDL),
+        3000,
+        ctypes.addressof(buffer),
+    )
+    try:
+        try:
+            fcntl.ioctl(fd, USBDEVFS_CLAIMINTERFACE, argumento, True)
+            reclamada = True
+        except OSError as exc:
+            if exc.errno not in {errno.EBUSY, errno.ENODATA, errno.EINVAL}:
+                raise
+        try:
+            escritos = fcntl.ioctl(fd, USBDEVFS_CONTROL, transferencia)
+        except OSError as exc:
+            # ENODEV/ESHUTDOWN tras el envío es compatible con un salto inmediato.
+            if exc.errno not in {errno.ENODEV, errno.ESHUTDOWN}:
+                raise
+        else:
+            if escritos != len(ORDEN_QCDM_EDL):
+                raise RuntimeError(f"Escritura USB incompleta: {escritos} bytes")
+    finally:
+        if reclamada:
+            try:
+                fcntl.ioctl(fd, USBDEVFS_RELEASEINTERFACE, argumento, True)
+            except OSError:
+                pass
+        os.close(fd)
+
+
+def esperar_resultado(segundos: float) -> str:
+    limite = time.monotonic() + segundos
+    while time.monotonic() < limite:
+        if buscar_usb(VID_QUALCOMM, PID_EDL) is not None:
+            return "edl"
+        time.sleep(0.1)
+    if buscar_usb(VID_QUECTEL, PID_EM061K) is not None:
+        return "runtime"
+    return "ausente"
+
+
+def main() -> int:
+    analizador = argparse.ArgumentParser()
+    analizador.add_argument("transporte", choices=("wdm", "mi00", "mi02"))
+    argumentos = analizador.parse_args()
+
+    encontrado = buscar_usb(VID_QUECTEL, PID_EM061K)
+    if encontrado is None:
+        if buscar_usb(VID_QUALCOMM, PID_EDL) is not None:
+            print("El módem ya está en EDL 05c6:9008")
+            return 0
+        raise RuntimeError("No se encontró la EM061K-GL 2c7c:6008")
+    dispositivo, ruta_usb = encontrado
+    comprobar_entorno(dispositivo, argumentos.transporte)
+
+    print(
+        f"Enviando una vez 4b650100540f7e mediante {argumentos.transporte}",
+        flush=True,
+    )
+    if argumentos.transporte == "wdm":
+        enviar_wdm("/dev/cdc-wdm1")
+    else:
+        enviar_control_usb(ruta_usb, 0 if argumentos.transporte == "mi00" else 2)
+
+    resultado = esperar_resultado(8.0)
+    if resultado == "edl":
+        print("Resultado: EDL 05c6:9008 detectado")
+        return 0
+    if resultado == "runtime":
+        print("Resultado: el módem continúa en 2c7c:6008; no se reintenta")
+    else:
+        print("Resultado: el módem no está en runtime ni aparece en EDL")
+    return 2
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, RuntimeError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        sys.exit(1)

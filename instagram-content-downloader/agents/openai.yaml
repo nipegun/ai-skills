@@ -1,0 +1,4 @@
+interface:
+  display_name: "Instagram Content Downloader"
+  short_description: "Descarga fotos de Instagram con fecha"
+  default_prompt: "Use $instagram-content-downloader para descargar el contenido accesible de una cuenta de Instagram usando mi sesión del navegador, nombrando las imágenes por fecha y hora, convirtiendo WEBP a PNG y sin conservar JSON."

@@ -1,0 +1,634 @@
+{
+  "version": 1,
+  "fecha_inicio": "2026-11-17",
+  "criterio": "Verificar toda copia y cobertura antes de retirar cada origen técnico; conservar privados y directivas.",
+  "eventos": [
+    {
+      "fecha_utc": "2026-11-17T00:00:00+00:00",
+      "fuente": "F01",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "Info.txt",
+      "copia_integrada": "references/fuentes/F01.txt",
+      "sha256_integrado": "4b2cf801135b1d9fae43ba3461eb33c3b0aba705450ac51f2abad72f73545182",
+      "unidades": 3,
+      "lineas": 130
+    },
+    {
+      "fecha_utc": "2026-11-17T00:00:00+00:00",
+      "fuente": "F01",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-11-17T00:00:00+00:00",
+      "fuente": "F02",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "proceso.md",
+      "copia_integrada": "references/fuentes/F02.txt",
+      "sha256_integrado": "99b794cb5d037ab97375b9a4b0df07ee88c544fc96446b2de08012858473baf2",
+      "unidades": 15,
+      "lineas": 321
+    },
+    {
+      "fecha_utc": "2026-11-17T00:00:00+00:00",
+      "fuente": "F02",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-11-17T00:00:00+00:00",
+      "fuente": "F04",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "Investigación-Windows.md",
+      "copia_integrada": "references/fuentes/F04.txt",
+      "sha256_integrado": "1f9a342b83ab90eaba37d90e3c5ec1f0c194705259d773c06a296b0106d2a4f3",
+      "unidades": 60,
+      "lineas": 1070
+    },
+    {
+      "fecha_utc": "2026-11-17T00:00:00+00:00",
+      "fuente": "F04",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-11-17T00:00:00+00:00",
+      "fuente": "F05",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "Nuevo Documento de texto (2).txt",
+      "copia_integrada": "references/fuentes/F05.txt",
+      "sha256_integrado": "0fb8d9817f982c7a6c016ad6c10dd662d9075ce15a565771a5ac510d85f6d45e",
+      "unidades": 4,
+      "lineas": 207
+    },
+    {
+      "fecha_utc": "2026-11-17T00:00:00+00:00",
+      "fuente": "F05",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-11-17T00:00:00+00:00",
+      "fuente": "F06",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "Debian/DesbloqueoYActivaciónDeWWAN0EnDebian.md",
+      "copia_integrada": "references/fuentes/F06.txt",
+      "sha256_integrado": "1e9b7bd6f3f61c1dbf74a7fa3fc86bf2502e80969033fc7538204e5a062bf636",
+      "unidades": 42,
+      "lineas": 813
+    },
+    {
+      "fecha_utc": "2026-11-17T00:00:00+00:00",
+      "fuente": "F06",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-11-17T00:00:00+00:00",
+      "fuente": "F07",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "Debian/ProgresoDebianRmNetYCosasPorHacer.md",
+      "copia_integrada": "references/fuentes/F07.txt",
+      "sha256_integrado": "dc66e7ee6593be6bf8c81dae50381915f4418cb75ae5eb804a4ad01e59b1ef10",
+      "unidades": 40,
+      "lineas": 847
+    },
+    {
+      "fecha_utc": "2026-11-17T00:00:00+00:00",
+      "fuente": "F07",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-11-17T00:00:00+00:00",
+      "fuente": "F08",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "Debian/ReflasheoEM061KGLDesdeDebian.md",
+      "copia_integrada": "references/fuentes/F08.txt",
+      "sha256_integrado": "d628db78ed7185b3b12844eef648874c94b89c477eb419c9b4beb6d03f16a0fd",
+      "unidades": 21,
+      "lineas": 542
+    },
+    {
+      "fecha_utc": "2026-11-17T00:00:00+00:00",
+      "fuente": "F08",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-11-17T00:00:00+00:00",
+      "fuente": "F09",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "Debian/RegistroOperativoReflasheoEM061KGL-2026-08-16.md",
+      "copia_integrada": "references/fuentes/F09.txt",
+      "sha256_integrado": "1f9459e9d29014a19a0f9e15e52d603e1d8c7f85a3c22b6390e0add8e545b3a2",
+      "unidades": 13,
+      "lineas": 229
+    },
+    {
+      "fecha_utc": "2026-11-17T00:00:00+00:00",
+      "fuente": "F09",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-11-17T00:00:00+00:00",
+      "fuente": "F03",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "EM061K-GL_En-RmNet_Enlazar-driver-Y-DTR-exponiendo-puerto-QMI.sh",
+      "copia_integrada": "references/fuentes/F03.txt",
+      "sha256_integrado": "580970db5869b49cea75a49a672d66ab172fc00aa1dde6427c28c0a3e4b462bc",
+      "unidades": 8,
+      "lineas": 231,
+      "validacion": "22 pruebas offline y quick_validate correctos; sin actuar sobre el modem"
+    },
+    {
+      "fecha_utc": "2026-11-17T00:00:00+00:00",
+      "fuente": "F03",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-11-17T00:00:00+00:00",
+      "fuente": "F10",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "Debian/sonda-qcdm-em061k.py",
+      "copia_integrada": "references/fuentes/F10.txt",
+      "sha256_integrado": "6dacc1a9f8e80d32f32f77638d024dbc8c1cb6e49c8da2330a88370c26a04d82",
+      "unidades": 11,
+      "lineas": 234,
+      "validacion": "22 pruebas offline y quick_validate correctos; sin actuar sobre el modem"
+    },
+    {
+      "fecha_utc": "2026-11-17T00:00:00+00:00",
+      "fuente": "F10",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-11-17T00:00:00+00:00",
+      "fuente": "F11",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "Debian/entrar-edl-em061k.py",
+      "copia_integrada": "references/fuentes/F11.txt",
+      "sha256_integrado": "0f8045d6d61d8b29f1f1aae375260085d3b1865ce05ca55f8453e98835f071de",
+      "unidades": 9,
+      "lineas": 195,
+      "validacion": "22 pruebas offline y quick_validate correctos; sin actuar sobre el modem"
+    },
+    {
+      "fecha_utc": "2026-11-17T00:00:00+00:00",
+      "fuente": "F11",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-11-17T00:00:00+00:00",
+      "fuente": "F12",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "Debian/prueba-arranque-mbim-em061k.py",
+      "copia_integrada": "references/fuentes/F12.txt",
+      "sha256_integrado": "12680f4b948930b32d23564ed1290be2f6c846bb15bfeab36a898ef024c53112",
+      "unidades": 14,
+      "lineas": 347,
+      "validacion": "22 pruebas offline y quick_validate correctos; sin actuar sobre el modem"
+    },
+    {
+      "fecha_utc": "2026-11-17T00:00:00+00:00",
+      "fuente": "F12",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-11-17T00:00:00+00:00",
+      "fuente": "F13",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "Debian/prueba-temporal-ciclo-em061k.py",
+      "copia_integrada": "references/fuentes/F13.txt",
+      "sha256_integrado": "00b15e7c857908c5d1b35afd7f92f3c52dfa7a8e4ace6d6ca866411473f9cc7b",
+      "unidades": 19,
+      "lineas": 701,
+      "validacion": "22 pruebas offline y quick_validate correctos; sin actuar sobre el modem"
+    },
+    {
+      "fecha_utc": "2026-11-17T00:00:00+00:00",
+      "fuente": "F13",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-11-17T00:00:00+00:00",
+      "fuente": "F14",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "Debian/cambiar-usbnet-em061k.py",
+      "copia_integrada": "references/fuentes/F14.txt",
+      "sha256_integrado": "4537fc3831122a76c0ef09788a8a69b3c07c95d0a141c96bfdc65f0712d368c6",
+      "unidades": 23,
+      "lineas": 721,
+      "validacion": "22 pruebas offline y quick_validate correctos; sin actuar sobre el modem"
+    },
+    {
+      "fecha_utc": "2026-11-17T00:00:00+00:00",
+      "fuente": "F14",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-11-17T00:00:00+00:00",
+      "fuente": "A01",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "PropuestaSkillEM061KGL.md",
+      "copia_integrada": "references/fuentes/A01.txt",
+      "sha256_integrado": "bda076935316815b64e53d1110c5c220f4cdd5ce747a4bdb6f6f02ca5f93c9b1",
+      "unidades": 18,
+      "lineas": 418
+    },
+    {
+      "fecha_utc": "2026-11-17T00:00:00+00:00",
+      "fuente": "A01",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-11-17T00:00:00+00:00",
+      "fuente": "A02",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "InventarioFuentesSkillEM061KGL.json",
+      "copia_integrada": "references/fuentes/A02.txt",
+      "sha256_integrado": "f145f6d0d53c4f5d1724bc04f5840f273af864f028226701d04663277a7e3259",
+      "unidades": 5,
+      "lineas": 286
+    },
+    {
+      "fecha_utc": "2026-11-17T00:00:00+00:00",
+      "fuente": "A02",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-11-17T00:00:00+00:00",
+      "accion": "migracion_completa",
+      "resultado": {
+        "archivos_tecnicos_originales_retirados": 14,
+        "archivos_auxiliares_retirados": 2,
+        "originales_conservados": [
+          "Debian/SIM.txt",
+          "Debian/AGENTS.md",
+          "Debian/CLAUDE.md",
+          "Debian/<DIRECTIVAS_LOCALES>"
+        ],
+        "unidades_cubiertas": 312,
+        "lineas_originales": 6609,
+        "lineas_con_auxiliares": 7313,
+        "simbolos_python_preservados": 124
+      }
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F19",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "procedimiento-flasheo-EM061KGL.md",
+      "copia_integrada": "references/fuentes/F19.txt",
+      "sha256_integrado": "50bcd519ca04c272fdf20e2fd314ad17bfeb1bd21b4d050fdb8b776ce3030b00",
+      "unidades": 15,
+      "lineas": 212
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F19",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F20",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "informe-auditoria-firmware-EM061KGL_01.017.md",
+      "copia_integrada": "references/fuentes/F20.txt",
+      "sha256_integrado": "e379d791891188cac086f3b9002f9d0a787729087ae0b48dc493c66f78cdf92c",
+      "unidades": 19,
+      "lineas": 306
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F20",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F21",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "progreso-investigacion-windows-EM061KGL.md",
+      "copia_integrada": "references/fuentes/F21.txt",
+      "sha256_integrado": "031f28996972403ddf9ff64d4533e9b314209261a7f2da659da7ee3ee8fb4188",
+      "unidades": 26,
+      "lineas": 548
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F21",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F22",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "adaptadorusd.md",
+      "copia_integrada": "references/fuentes/F22.txt",
+      "sha256_integrado": "2b0e9e09b652f07308c558b258a4e18a4611a34566890001e84ea74d831a400e",
+      "unidades": 26,
+      "lineas": 312
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F22",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F23",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "diagnostico-modem-2026-11-17.md",
+      "copia_integrada": "references/fuentes/F23.txt",
+      "sha256_integrado": "e67db307e86272d407dc4fafa555e468d2c1888fe2a60c093c930157f2e0ffb7",
+      "unidades": 9,
+      "lineas": 213
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F23",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F24",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "solicitud-recuperacion-em061kgl.md",
+      "copia_integrada": "references/fuentes/F24.txt",
+      "sha256_integrado": "98c84f57938b45f522f836e453bb177fb4dee150f4c2cd0fa8990b063bbc9be5",
+      "unidades": 4,
+      "lineas": 78
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F24",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F25",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "investigacion-rmnet/INFORME.md",
+      "copia_integrada": "references/fuentes/F25.txt",
+      "sha256_integrado": "37212794c39f9c6f2786e681a03ddf035a071d2dc4c24f0396c66efe99b6ae63",
+      "unidades": 8,
+      "lineas": 205
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F25",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F26",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "investigacion-rmnet/desensamblar_elf.py",
+      "copia_integrada": "references/fuentes/F26.txt",
+      "sha256_integrado": "2e09937903aa9b4e1cf966bf12dfbacf7afec8db1d253ac829fb1f2a9a1982d2",
+      "unidades": 3,
+      "lineas": 160
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F26",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F27",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "investigacion-rmnet/evidencias/hashes-artefactos.json",
+      "copia_integrada": "references/fuentes/F27.txt",
+      "sha256_integrado": "bd56de6fb507bda7139f0202bf4ff0b530a399eb575f3b35187391c34c740f7c",
+      "unidades": 2,
+      "lineas": 87
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F27",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F28",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "investigacion-rmnet/extraidos015/rootfs/sbin/usb/compositions/Quectel",
+      "copia_integrada": "references/fuentes/F28.txt",
+      "sha256_integrado": "4b97fe137aacd5a52f14aabfc57116f451ef5abe1572c1b3b0e89ae32c64b5e8",
+      "unidades": 2,
+      "lineas": 158
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F28",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F29",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "investigacion-rmnet/extraidos015/rootfs/etc/initscripts/usb",
+      "copia_integrada": "references/fuentes/F29.txt",
+      "sha256_integrado": "a03b030637c8bc976fcdcf3bbaa006b996482155418c82cf523928f5332ec2b0",
+      "unidades": 6,
+      "lineas": 459
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F29",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F30",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "investigacion-rmnet/extraidos015/rootfs/lib/systemd/system/mbimd.service",
+      "copia_integrada": "references/fuentes/F30.txt",
+      "sha256_integrado": "69263b1816ad5c66118bcbb2db4bf73eaf85124e62ae4c6508fa3fba2505072a",
+      "unidades": 1,
+      "lineas": 25
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F30",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F31",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "investigacion-rmnet/extraidos015/rootfs/lib/systemd/system/qmuxbridged.service",
+      "copia_integrada": "references/fuentes/F31.txt",
+      "sha256_integrado": "03f693572f2023b8da32302267617e62332f960e67bc5b9f4af808e173955940",
+      "unidades": 1,
+      "lineas": 16
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F31",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F32",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "investigacion-rmnet/extraidos015/rootfs/lib/systemd/system/qtid.service",
+      "copia_integrada": "references/fuentes/F32.txt",
+      "sha256_integrado": "a465c85d0476afad8fb0fde168e29e1c3f10daff27433dfdb3b296c422b28be0",
+      "unidades": 1,
+      "lineas": 20
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F32",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F33",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "investigacion-rmnet/evidencias/referencias-cambio-kernel015.txt",
+      "copia_integrada": "references/fuentes/F33.txt",
+      "sha256_integrado": "8a1a922ae9e463331eb133316470c36f78d3fee8fa3d74841fb047b5055a979c",
+      "unidades": 1,
+      "lineas": 1
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F33",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F34",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "investigacion-rmnet/evidencias/gsi-asignacion-kernel015.asm",
+      "copia_integrada": "references/fuentes/F34.txt",
+      "sha256_integrado": "61944441e35955333f6f0a274fc3f55d5077a43e72b6c569cb2e9fb7f023640d",
+      "unidades": 2,
+      "lineas": 514
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F34",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F35",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "investigacion-rmnet/evidencias/usb-cambio-y-envio-kernel015.asm",
+      "copia_integrada": "references/fuentes/F35.txt",
+      "sha256_integrado": "7ad87199ecaef996e7497a76dc4b62f5cf5a4afcf82970ac0e1473b850208791",
+      "unidades": 4,
+      "lineas": 381
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F35",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F36",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "investigacion-rmnet/evidencias/qti-rutas015.asm",
+      "copia_integrada": "references/fuentes/F36.txt",
+      "sha256_integrado": "f0481d3b7ad71c9556fd6740e6bb4f2f9b682dec949530cee081893cd1a5de7f",
+      "unidades": 3,
+      "lineas": 421
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F36",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F37",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "investigacion-rmnet/evidencias/qmuxbridge-rutas015.asm",
+      "copia_integrada": "references/fuentes/F37.txt",
+      "sha256_integrado": "b35bae518ef784f91f1ff57601b84ba9c8891d6d5bc5ca8b49dad2189e179dde",
+      "unidades": 3,
+      "lineas": 217
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F37",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F38",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "investigacion-rmnet/evidencias/mbimd-espera-nodo015.asm",
+      "copia_integrada": "references/fuentes/F38.txt",
+      "sha256_integrado": "766e7df2844ced4869d0478bb1de42d6d4c493cebefb267d41a83bfbcf2c11ba",
+      "unidades": 1,
+      "lineas": 366
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F38",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F39",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "investigacion-rmnet/evidencias/clasificador-mbimd015.asm",
+      "copia_integrada": "references/fuentes/F39.txt",
+      "sha256_integrado": "f014507ca2a52baa51ef34dc2ed1a10ff978c83fc59d25d1857e86d1cffbdf35",
+      "unidades": 2,
+      "lineas": 276
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F39",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F40",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "investigacion-rmnet/evidencias/usb-control-kernel015.asm",
+      "copia_integrada": "references/fuentes/F40.txt",
+      "sha256_integrado": "5599f8ca959085abc0c403ba060b3d377e2290fd68e97cfed4cded3ab196a469",
+      "unidades": 3,
+      "lineas": 498
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F40",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F41",
+      "accion": "integracion_verificada_antes_de_retirada",
+      "ruta_origen": "investigacion-rmnet/evidencias/composite-setup-kernel015.asm",
+      "copia_integrada": "references/fuentes/F41.txt",
+      "sha256_integrado": "329fcd3af9e313a3d46c3820616da18a0669950be8ca1790b6705cb9433a7733",
+      "unidades": 1,
+      "lineas": 419
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "fuente": "F41",
+      "accion": "origen_retirado_tras_verificacion"
+    },
+    {
+      "fecha_utc": "2026-12-13T00:00:00+00:00",
+      "accion": "ampliacion_corpus_completa",
+      "resultado": {
+        "archivos_tecnicos_originales_retirados": 37,
+        "archivos_auxiliares_retirados": 2,
+        "originales_conservados": [
+          "Debian/SIM.txt",
+          "Debian/AGENTS.md",
+          "Debian/CLAUDE.md",
+          "Debian/<DIRECTIVAS_LOCALES>"
+        ],
+        "unidades_cubiertas": 455,
+        "lineas_originales": 12501,
+        "lineas_con_auxiliares": 13205,
+        "simbolos_python_preservados": 127
+      }
+    }
+  ]
+}

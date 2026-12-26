@@ -1,0 +1,4 @@
+interface:
+  display_name: "Web Frontend Designer"
+  short_description: "Diseña, implementa y revisa interfaces web accesibles"
+  default_prompt: "Use $web-frontend-designer para diseñar e implementar una interfaz web accesible que se adapte al móvil y respete la identidad del proyecto."

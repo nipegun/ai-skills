@@ -1,0 +1,4 @@
+interface:
+  display_name: "Web Frontend Designer (Material 3)"
+  short_description: "Diseña frontends con Material Web Components y Material Design 3"
+  default_prompt: "Use $web-frontend-designer-material-3 para diseñar un frontend web con Material Design 3."

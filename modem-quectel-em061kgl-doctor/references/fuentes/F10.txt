@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""Sondea QCDM de forma no persistente en la EM061K-GL.
+
+La única orden enviada es ``DIAG_CMD_VERSION_INFO`` (código 0). No contiene
+la orden de cambio a EDL y no modifica NV, la composición USB ni la NAND.
+La respuesta se valida como una trama QCDM completa con CRC correcto antes de
+declarar que el transporte sirve como puerto de diagnóstico.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ctypes
+import errno
+import fcntl
+import os
+import select
+import struct
+import subprocess
+import time
+from pathlib import Path
+
+
+VID_QUECTEL = 0x2C7C
+PID_EM061K = 0x6008
+PETICION_VERSION_QCDM = bytes.fromhex("7e0078f07e")
+
+
+class TransferenciaControlUsb(ctypes.Structure):
+    _fields_ = [
+        ("tipo_solicitud", ctypes.c_ubyte),
+        ("solicitud", ctypes.c_ubyte),
+        ("valor", ctypes.c_ushort),
+        ("indice", ctypes.c_ushort),
+        ("longitud", ctypes.c_ushort),
+        ("espera_ms", ctypes.c_uint),
+        ("datos", ctypes.c_void_p),
+    ]
+
+
+def ioc(direccion: int, tipo: int, numero: int, tamano: int) -> int:
+    return (direccion << 30) | (tamano << 16) | (tipo << 8) | numero
+
+
+USBDEVFS_CONTROL = ioc(3, ord("U"), 0, ctypes.sizeof(TransferenciaControlUsb))
+USBDEVFS_CLAIMINTERFACE = ioc(2, ord("U"), 15, ctypes.sizeof(ctypes.c_uint))
+USBDEVFS_RELEASEINTERFACE = ioc(2, ord("U"), 16, ctypes.sizeof(ctypes.c_uint))
+
+
+def encontrar_modem() -> tuple[Path, str]:
+    for dispositivo in sorted(Path("/sys/bus/usb/devices").glob("*")):
+        try:
+            vid = int((dispositivo / "idVendor").read_text().strip(), 16)
+            pid = int((dispositivo / "idProduct").read_text().strip(), 16)
+            bus = int((dispositivo / "busnum").read_text().strip())
+            numero = int((dispositivo / "devnum").read_text().strip())
+        except (FileNotFoundError, PermissionError, ValueError):
+            continue
+        if (vid, pid) == (VID_QUECTEL, PID_EM061K):
+            return dispositivo.resolve(), f"/dev/bus/usb/{bus:03d}/{numero:03d}"
+    raise RuntimeError("No se encontró la EM061K-GL 2c7c:6008")
+
+
+def comprobar_entorno(dispositivo: Path) -> None:
+    if os.geteuid() != 0:
+        raise RuntimeError("La sonda debe ejecutarse como root")
+    fabricante = Path("/sys/class/dmi/id/sys_vendor").read_text().strip()
+    producto = Path("/sys/class/dmi/id/product_name").read_text().strip()
+    if (fabricante, producto) != ("LENOVO", "21SECTO1WW"):
+        raise RuntimeError(f"Equipo no validado: {fabricante} {producto}")
+    if subprocess.run(
+        ["systemctl", "is-active", "--quiet", "ModemManager.service"]
+    ).returncode == 0:
+        raise RuntimeError("ModemManager debe estar detenido durante la sonda")
+    if subprocess.run(
+        ["pgrep", "-x", "qmi-proxy"], stdout=subprocess.DEVNULL
+    ).returncode == 0:
+        raise RuntimeError("qmi-proxy continúa activo")
+    nombre = dispositivo.name
+    interfaz_0 = dispositivo / f"{nombre}:1.0"
+    interfaz_2 = dispositivo / f"{nombre}:1.2"
+    if (interfaz_0 / "interface").read_text().strip() != "RmNet":
+        raise RuntimeError("MI_00 no publica RmNet")
+    if (interfaz_2 / "interface").read_text().strip() != "GPS":
+        raise RuntimeError("MI_02 no publica GPS")
+
+
+def crc_qcdm(datos: bytes) -> int:
+    crc = 0xFFFF
+    for byte in datos:
+        crc ^= byte
+        for _ in range(8):
+            crc = (crc >> 1) ^ (0x8408 if crc & 1 else 0)
+    return (~crc) & 0xFFFF
+
+
+def extraer_version_qcdm(datos: bytes) -> tuple[bool, str]:
+    for fragmento in datos.split(b"\x7e"):
+        if not fragmento:
+            continue
+        sin_escape = bytearray()
+        escapar = False
+        for byte in fragmento:
+            if escapar:
+                sin_escape.append(byte ^ 0x20)
+                escapar = False
+            elif byte == 0x7D:
+                escapar = True
+            else:
+                sin_escape.append(byte)
+        if escapar or len(sin_escape) < 3:
+            continue
+        carga = bytes(sin_escape[:-2])
+        crc_recibido = int.from_bytes(sin_escape[-2:], "little")
+        if crc_qcdm(carga) != crc_recibido:
+            continue
+        if len(carga) < 55 or carga[0] != 0:
+            continue
+        modelo = carga[39:47].split(b"\0", 1)[0].decode("ascii", "replace")
+        return True, modelo
+    if datos.startswith(b"\x01"):
+        return False, "respuesta QMUX, no QCDM"
+    return False, "sin una respuesta QCDM válida"
+
+
+def sondear_wdm(ruta: str) -> bytes:
+    fd = os.open(ruta, os.O_RDWR | os.O_EXCL | os.O_NONBLOCK | os.O_CLOEXEC)
+    try:
+        escritos = os.write(fd, PETICION_VERSION_QCDM)
+        if escritos != len(PETICION_VERSION_QCDM):
+            raise RuntimeError(f"Escritura WDM incompleta: {escritos} bytes")
+        legibles, _, _ = select.select([fd], [], [], 4)
+        return os.read(fd, 4096) if legibles else b""
+    finally:
+        os.close(fd)
+
+
+def transferencia_control(
+    fd: int,
+    tipo: int,
+    solicitud: int,
+    interfaz: int,
+    datos: bytes | bytearray,
+    espera_ms: int,
+) -> bytes | int:
+    if isinstance(datos, bytes):
+        buffer = ctypes.create_string_buffer(datos, len(datos))
+    else:
+        buffer = (ctypes.c_ubyte * len(datos)).from_buffer(datos)
+    transferencia = TransferenciaControlUsb(
+        tipo,
+        solicitud,
+        0,
+        interfaz,
+        len(datos),
+        espera_ms,
+        ctypes.addressof(buffer),
+    )
+    cantidad = fcntl.ioctl(fd, USBDEVFS_CONTROL, transferencia)
+    if tipo & 0x80:
+        return bytes(buffer)[:cantidad]
+    return cantidad
+
+
+def sondear_control_usb(ruta: str, interfaz: int) -> bytes:
+    fd = os.open(ruta, os.O_RDWR | os.O_CLOEXEC)
+    reclamada = False
+    argumento = bytearray(struct.pack("I", interfaz))
+    try:
+        try:
+            fcntl.ioctl(fd, USBDEVFS_CLAIMINTERFACE, argumento, True)
+            reclamada = True
+        except OSError as exc:
+            if exc.errno not in {errno.EBUSY, errno.ENODATA, errno.EINVAL}:
+                raise
+        escritos = transferencia_control(
+            fd, 0x21, 0x00, interfaz, PETICION_VERSION_QCDM, 3000
+        )
+        if escritos != len(PETICION_VERSION_QCDM):
+            raise RuntimeError(f"Escritura USB incompleta: {escritos} bytes")
+        limite = time.monotonic() + 4
+        while time.monotonic() < limite:
+            try:
+                respuesta = transferencia_control(
+                    fd, 0xA1, 0x01, interfaz, bytearray(4096), 1000
+                )
+                assert isinstance(respuesta, bytes)
+                if respuesta:
+                    return respuesta
+            except OSError as exc:
+                if exc.errno not in {
+                    errno.EAGAIN,
+                    errno.EBUSY,
+                    errno.ENODATA,
+                    errno.EPIPE,
+                    errno.ETIMEDOUT,
+                }:
+                    raise
+            time.sleep(0.05)
+        return b""
+    finally:
+        if reclamada:
+            try:
+                fcntl.ioctl(fd, USBDEVFS_RELEASEINTERFACE, argumento, True)
+            except OSError:
+                pass
+        os.close(fd)
+
+
+def main() -> int:
+    analizador = argparse.ArgumentParser()
+    analizador.add_argument(
+        "transporte", choices=("wdm", "mi00", "mi02"), help="canal que sondear"
+    )
+    argumentos = analizador.parse_args()
+
+    dispositivo, ruta_usb = encontrar_modem()
+    comprobar_entorno(dispositivo)
+    if argumentos.transporte == "wdm":
+        respuesta = sondear_wdm("/dev/cdc-wdm1")
+    else:
+        interfaz = 0 if argumentos.transporte == "mi00" else 2
+        respuesta = sondear_control_usb(ruta_usb, interfaz)
+
+    valido, detalle = extraer_version_qcdm(respuesta)
+    print(
+        f"transporte={argumentos.transporte} bytes_recibidos={len(respuesta)} "
+        f"qcdm_valido={'si' if valido else 'no'} detalle={detalle}"
+    )
+    return 0 if valido else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

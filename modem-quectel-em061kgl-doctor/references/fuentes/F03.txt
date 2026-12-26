@@ -1,0 +1,231 @@
+#!/bin/bash
+# EM061K-GL_En-RmNet_Enlazar-driver-Y-DTR-exponiendo-puerto-QMI.sh
+#
+# Deja utilizable por QMI el modem Quectel EM061K-GL (2c7c:6008) cuando está en composicion RmNet, haciendo las dos cosas que el kernel no hace solo:
+#
+#   1. Registrar el PID en qmi_wwan (no esta en su tabla estatica).
+#   2. Afirmar DTR sobre la interfaz RmNet. Los Quectel ignoran todo el trafico QMI sin DTR;
+#      el kernel manda ese DTR solo para los PID de su tabla, y al enlazar por new_id ese quirk no se aplica.
+#
+# Resultado: /dev/cdc-wdm* y wwan0 operativos, QMI respondiendo y el modem visible para ModemManager.
+#
+# Uso:
+#   sudo ./EM061K-GL_En-RmNet_Enlazar-driver-Y-DTR-exponiendo-puerto-QMI.sh              prepara el modem
+#   sudo ./EM061K-GL_En-RmNet_Enlazar-driver-Y-DTR-exponiendo-puerto-QMI.sh --status     muestra el estado actual
+#   sudo ./EM061K-GL_En-RmNet_Enlazar-driver-Y-DTR-exponiendo-puerto-QMI.sh --install    ademas lo automatiza al arranque
+#   sudo ./EM061K-GL_En-RmNet_Enlazar-driver-Y-DTR-exponiendo-puerto-QMI.sh --uninstall  quita la automatizacion
+#
+# Detalles y contexto en proceso.md
+
+set -u
+
+VID=2c7c
+PID=6008
+DRV=/sys/bus/usb/drivers/qmi_wwan
+UNIT=/etc/systemd/system/em061k-qmi.service
+RULE=/etc/udev/rules.d/99-em061k-qmi.rules
+DEST=/usr/local/sbin/em061k-qmi-setup
+
+log() { logger -t em061k-qmi -- "$*" 2>/dev/null; echo "em061k-qmi: $*"; }
+
+exigir_root() {
+  if [ "$(id -u)" -ne 0 ]; then
+    echo "Hay que ejecutarlo como root:  sudo $0 ${1:-}" >&2
+    exit 1
+  fi
+}
+
+# --- DTR ------------------------------------------------------------------
+# CDC SET_CONTROL_LINE_STATE por usbfs. Va en Python porque hace falta un
+# ioctl y bash no puede hacerlo. La interfaz tiene que estar sin driver:
+# usbfs exige reclamarla y el kernel no la cede si la tiene enlazada.
+send_dtr() {
+  python3 - "$1" "$2" "$3" <<'PY'
+import ctypes, os, sys
+
+USBDEVFS_CONTROL          = 0xC0185500
+USBDEVFS_CLAIMINTERFACE   = 0x8004550F
+USBDEVFS_RELEASEINTERFACE = 0x80045510
+
+CDC_SET_CONTROL_LINE_STATE = 0x22   # bRequest
+BMREQ_OUT_CLASS_INTERFACE  = 0x21   # bmRequestType
+
+
+class CtrlTransfer(ctypes.Structure):
+    _fields_ = [("bRequestType", ctypes.c_uint8),
+                ("bRequest",     ctypes.c_uint8),
+                ("wValue",       ctypes.c_uint16),
+                ("wIndex",       ctypes.c_uint16),
+                ("wLength",      ctypes.c_uint16),
+                ("timeout",      ctypes.c_uint32),
+                ("data",         ctypes.c_void_p)]
+
+
+node, intf, value = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+
+libc = ctypes.CDLL("libc.so.6", use_errno=True)
+libc.ioctl.argtypes = [ctypes.c_int, ctypes.c_ulong, ctypes.c_void_p]
+
+fd = os.open(node, os.O_RDWR)
+try:
+    n = ctypes.c_uint(intf)
+    if libc.ioctl(fd, USBDEVFS_CLAIMINTERFACE, ctypes.byref(n)) < 0:
+        sys.exit("no se pudo reclamar la interfaz %d: %s"
+                 % (intf, os.strerror(ctypes.get_errno())))
+    try:
+        ct = CtrlTransfer(BMREQ_OUT_CLASS_INTERFACE, CDC_SET_CONTROL_LINE_STATE,
+                          value, intf, 0, 1000, None)
+        if libc.ioctl(fd, USBDEVFS_CONTROL, ctypes.byref(ct)) < 0:
+            sys.exit("SET_CONTROL_LINE_STATE fallo: %s"
+                     % os.strerror(ctypes.get_errno()))
+    finally:
+        libc.ioctl(fd, USBDEVFS_RELEASEINTERFACE, ctypes.byref(n))
+finally:
+    os.close(fd)
+PY
+}
+
+# --- preparar el modem ----------------------------------------------------
+preparar() {
+  modprobe qmi_wwan || { log "no se pudo cargar el modulo qmi_wwan"; return 1; }
+
+  # Localizar el dispositivo por VID:PID, no por ruta: si cambia de puerto
+  # USB esto sigue funcionando.
+  local d usbpath="" devid node intf="" i cls
+  for d in /sys/bus/usb/devices/*; do
+    [ -r "$d/idVendor" ] && [ -r "$d/idProduct" ] || continue
+    [ "$(cat "$d/idVendor")" = "$VID" ] && [ "$(cat "$d/idProduct")" = "$PID" ] || continue
+    usbpath="$d"; break
+  done
+  if [ -z "$usbpath" ]; then
+    log "no hay ningun $VID:$PID conectado, nada que hacer"
+    return 0
+  fi
+
+  devid=$(basename "$usbpath")
+  node=$(printf '/dev/bus/usb/%03d/%03d' \
+                "$(cat "$usbpath/busnum")" "$(cat "$usbpath/devnum")")
+
+  # La RmNet es la interfaz con bInterfaceNumber 0; la 2 es GPS y no sirve
+  for i in "$usbpath/$devid:"*; do
+    [ -r "$i/bInterfaceNumber" ] || continue
+    [ "$(cat "$i/bInterfaceNumber")" = "00" ] || continue
+    intf=$(basename "$i"); break
+  done
+  if [ -z "$intf" ]; then
+    log "no se encontro la interfaz 0 en $devid"
+    return 1
+  fi
+
+  # Si el modulo vuelve a composicion MBIM la interfaz 0 deja de ser vendor
+  # especifica, y de eso se encarga el kernel solo: no hay nada que parchear.
+  cls=$(cat "$usbpath/$intf/bInterfaceClass")
+  if [ "$cls" != "ff" ]; then
+    log "la interfaz 0 no es RmNet (clase $cls), nada que hacer"
+    return 0
+  fi
+
+  # Un autosuspend del puerto haria perder el estado DTR del modulo
+  echo on > "$usbpath/power/control" 2>/dev/null
+
+  # Registrar el ID dinamico (si ya estaba, el escribir da EEXIST y da igual)
+  echo "$VID $PID ff" > "$DRV/new_id" 2>/dev/null
+
+  # new_id enlaza al instante: hay que soltar la interfaz para mandar el DTR
+  if [ -e "$DRV/$intf" ]; then
+    echo "$intf" > "$DRV/unbind" 2>/dev/null
+    sleep 1
+  fi
+
+  if ! send_dtr "$node" 0 3; then
+    log "fallo al enviar DTR a $intf"
+    return 1
+  fi
+  sleep 1
+
+  echo "$intf" > "$DRV/bind" 2>/dev/null
+  sleep 2
+
+  if [ ! -e "$DRV/$intf" ]; then
+    log "no se pudo enlazar qmi_wwan a $intf"
+    return 1
+  fi
+  log "qmi_wwan enlazado a $intf con DTR activo"
+
+  # Que ModemManager vuelva a sondear y coja el modem recien aparecido
+  if systemctl is-active --quiet ModemManager; then
+    echo "Reiniciando ModemManager para que sondee el puerto nuevo..."
+    systemctl restart ModemManager
+    sleep 12
+    mmcli -L 2>/dev/null | tail -1
+  fi
+  return 0
+}
+
+# --- automatizacion opcional ----------------------------------------------
+instalar() {
+  install -o root -g root -m 0755 "$(readlink -f "$0")" "$DEST"
+
+  cat > "$UNIT" <<UNITEOF
+[Unit]
+Description=Quectel EM061K-GL: enlace qmi_wwan por ID dinamico + quirk DTR
+Documentation=file:///usr/local/share/doc/em061k-qmi/proceso.md
+Before=ModemManager.service
+
+[Service]
+Type=oneshot
+ExecStart=$DEST
+
+[Install]
+WantedBy=multi-user.target
+UNITEOF
+
+  cat > "$RULE" <<RULEEOF
+# Al conectarse el Quectel EM061K-GL, lanzar el servicio que enlaza qmi_wwan
+# con ID dinamico y le manda el DTR (sin DTR el modulo no responde a QMI).
+ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="$VID", ATTR{idProduct}=="$PID", TAG+="systemd", ENV{SYSTEMD_WANTS}+="em061k-qmi.service"
+RULEEOF
+
+  systemctl daemon-reload
+  udevadm control --reload-rules
+  systemctl enable em061k-qmi.service
+  echo "Automatizado. Copia en $DEST, unidad $UNIT, regla $RULE"
+}
+
+desinstalar() {
+  systemctl disable --now em061k-qmi.service 2>/dev/null
+  rm -f "$UNIT" "$RULE" "$DEST"
+  systemctl daemon-reload
+  udevadm control --reload-rules
+  echo "$VID $PID" > "$DRV/remove_id" 2>/dev/null
+  echo "Automatizacion retirada. Este script sigue disponible para uso manual."
+}
+
+estado() {
+  echo "--- USB ---"
+  lsusb -d "$VID:$PID" 2>/dev/null || echo "no conectado"
+  lsusb -t 2>/dev/null | grep "Driver=qmi_wwan" || echo "qmi_wwan sin enlazar"
+  echo "--- puertos ---"
+  ls -l /dev/cdc-wdm* 2>/dev/null || echo "sin cdc-wdm"
+  ip -br link 2>/dev/null | grep wwan || echo "sin interfaz wwan"
+  echo "--- QMI ---"
+  local d
+  d=$(ls /dev/cdc-wdm* 2>/dev/null | tail -1)
+  if [ -n "$d" ]; then
+    timeout 12 qmicli -p -d "$d" --dms-get-model 2>&1 | tail -1
+    timeout 12 qmicli -p -d "$d" --dms-get-operating-mode 2>&1 | grep Mode:
+  fi
+  echo "--- ModemManager ---"
+  mmcli -L 2>&1 | tail -1
+  echo "--- automatizacion ---"
+  systemctl is-enabled em061k-qmi.service 2>&1 || true
+  return 0
+}
+
+case "${1:-}" in
+  --status)    exigir_root --status; estado ;;
+  --install)   exigir_root --install; instalar ;;
+  --uninstall) exigir_root --uninstall; desinstalar ;;
+  "")          exigir_root; preparar ;;
+  *)           echo "uso: $(basename "$0") [--status|--install|--uninstall]" >&2; exit 2 ;;
+esac

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Libro PDF a LaTeX"
+  short_description: "Convierte libros PDF a documentos LaTeX"
+  default_prompt: "Usa $pdf-book-to-latex para convertir este libro en PDF en un documento LaTeX fiel, compilable y nombrado por año, título y autor."

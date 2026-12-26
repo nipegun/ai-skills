@@ -1,0 +1,5 @@
+# AGENTS.md
+
+Este archivo proporciona guías y directivas para trabajar con el código y el contenido de este proyecto.
+
+@<DIRECTIVAS_LOCALES>

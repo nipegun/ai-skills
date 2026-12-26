@@ -1,0 +1,4 @@
+interface:
+  display_name: "Web Frontend Designer (Parrot)"
+  short_description: "Diseña frontends con la estética de Parrot Security OS"
+  default_prompt: "Use $web-frontend-designer-parrot para diseñar un frontend web con la estética Parrot Security (violeta oscuro y cyan)."

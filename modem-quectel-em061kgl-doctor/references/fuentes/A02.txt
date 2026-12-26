@@ -1,0 +1,286 @@
+{
+  "fecha_revision": "2026-11-17",
+  "alcance": "Los 18 archivos originales presentes al inicio en el directorio de trabajo del proyecto; sin recursos externos meramente citados.",
+  "estado_migracion": "propuesta_no_implementada",
+  "nota_cobertura": "Inventario por archivo completo; la matriz detallada por sección y función se construirá durante la implementación.",
+  "recuento": {
+    "archivos": 18,
+    "bytes": 277783,
+    "lineas": 6609,
+    "por_tipo": {
+      "documentacion": 8,
+      "codigo": 6,
+      "credenciales": 1,
+      "reglas": 3
+    }
+  },
+  "fuentes": [
+    {
+      "identificador": "F01",
+      "ruta": "Info.txt",
+      "bytes": 8236,
+      "lineas": 130,
+      "sha256": null,
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "historial_con_estados_de_sesion",
+      "temas_destino_propuestos": [
+        "historial-y-vias-descartadas",
+        "diagnostico-usb-qmi-dtr"
+      ]
+    },
+    {
+      "identificador": "F02",
+      "ruta": "proceso.md",
+      "bytes": 12788,
+      "lineas": 321,
+      "sha256": null,
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "referencia_con_anotaciones_y_copia_anonimizada",
+      "temas_destino_propuestos": [
+        "diagnostico-usb-qmi-dtr",
+        "historial-y-vias-descartadas"
+      ],
+      "contiene_credenciales_literales": true,
+      "valores_privados_incluidos_en_inventario": false
+    },
+    {
+      "identificador": "F03",
+      "ruta": "EM061K-GL_En-RmNet_Enlazar-driver-Y-DTR-exponiendo-puerto-QMI.sh",
+      "bytes": 8085,
+      "lineas": 231,
+      "sha256": null,
+      "tipo": "codigo",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "preservar_fuente_y_adaptar_antes_de_uso_operativo",
+      "temas_destino_propuestos": [
+        "diagnostico-usb-qmi-dtr",
+        "scripts"
+      ]
+    },
+    {
+      "identificador": "F04",
+      "ruta": "Investigación-Windows.md",
+      "bytes": 45075,
+      "lineas": 1070,
+      "sha256": null,
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "referencia_transversal_con_diferencias_registradas",
+      "temas_destino_propuestos": [
+        "windows-y-herramientas-oem",
+        "reversing-y-limites-de-acceso",
+        "firmware-sahara-firehose",
+        "historial-y-vias-descartadas"
+      ]
+    },
+    {
+      "identificador": "F05",
+      "ruta": "Nuevo Documento de texto (2).txt",
+      "bytes": 10483,
+      "lineas": 207,
+      "sha256": "0fb8d9817f982c7a6c016ad6c10dd662d9075ce15a565771a5ac510d85f6d45e",
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "historial_con_evolucion_de_hipotesis",
+      "temas_destino_propuestos": [
+        "historial-y-vias-descartadas",
+        "reversing-y-limites-de-acceso"
+      ]
+    },
+    {
+      "identificador": "F06",
+      "ruta": "Debian/DesbloqueoYActivaciónDeWWAN0EnDebian.md",
+      "bytes": 39432,
+      "lineas": 813,
+      "sha256": null,
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "procedimientos_y_estados_historicos_contextualizados",
+      "temas_destino_propuestos": [
+        "mbim-sim-fcc-datos",
+        "diagnostico-usb-qmi-dtr",
+        "historial-y-vias-descartadas"
+      ]
+    },
+    {
+      "identificador": "F07",
+      "ruta": "Debian/ProgresoDebianRmNetYCosasPorHacer.md",
+      "bytes": 37967,
+      "lineas": 847,
+      "sha256": null,
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "referencia_con_pendientes_y_resultados_conciliados",
+      "temas_destino_propuestos": [
+        "diagnostico-usb-qmi-dtr",
+        "mbim-sim-fcc-datos",
+        "reversing-y-limites-de-acceso",
+        "historial-y-vias-descartadas"
+      ]
+    },
+    {
+      "identificador": "F08",
+      "ruta": "Debian/ReflasheoEM061KGLDesdeDebian.md",
+      "bytes": 26791,
+      "lineas": 542,
+      "sha256": null,
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "conservar_auditoria_tablas_y_limites_completos",
+      "temas_destino_propuestos": [
+        "firmware-sahara-firehose"
+      ]
+    },
+    {
+      "identificador": "F09",
+      "ruta": "Debian/RegistroOperativoReflasheoEM061KGL-2026-08-16.md",
+      "bytes": 9946,
+      "lineas": 229,
+      "sha256": null,
+      "tipo": "documentacion",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "registro_historico_sin_transferencia_de_autorizaciones",
+      "temas_destino_propuestos": [
+        "firmware-sahara-firehose",
+        "historial-y-vias-descartadas"
+      ]
+    },
+    {
+      "identificador": "F10",
+      "ruta": "Debian/sonda-qcdm-em061k.py",
+      "bytes": 7956,
+      "lineas": 234,
+      "sha256": "6dacc1a9f8e80d32f32f77638d024dbc8c1cb6e49c8da2330a88370c26a04d82",
+      "tipo": "codigo",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "fuente_historica_con_crc_y_parseo_reutilizables_tras_revision",
+      "temas_destino_propuestos": [
+        "reversing-y-limites-de-acceso",
+        "historial-y-vias-descartadas"
+      ]
+    },
+    {
+      "identificador": "F11",
+      "ruta": "Debian/entrar-edl-em061k.py",
+      "bytes": 6928,
+      "lineas": 195,
+      "sha256": "0f8045d6d61d8b29f1f1aae375260085d3b1865ce05ca55f8453e98835f071de",
+      "tipo": "codigo",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "archivar_intento_fallido_sin_promocion_operativa",
+      "temas_destino_propuestos": [
+        "firmware-sahara-firehose",
+        "historial-y-vias-descartadas"
+      ]
+    },
+    {
+      "identificador": "F12",
+      "ruta": "Debian/prueba-arranque-mbim-em061k.py",
+      "bytes": 12455,
+      "lineas": 347,
+      "sha256": "12680f4b948930b32d23564ed1290be2f6c846bb15bfeab36a898ef024c53112",
+      "tipo": "codigo",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "archivar_prueba_mbim_qdu_por_mi02",
+      "temas_destino_propuestos": [
+        "diagnostico-usb-qmi-dtr",
+        "reversing-y-limites-de-acceso",
+        "historial-y-vias-descartadas"
+      ]
+    },
+    {
+      "identificador": "F13",
+      "ruta": "Debian/prueba-temporal-ciclo-em061k.py",
+      "bytes": 26563,
+      "lineas": 701,
+      "sha256": "00b15e7c857908c5d1b35afd7f92f3c52dfa7a8e4ace6d6ca866411473f9cc7b",
+      "tipo": "codigo",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "archivar_experimento_ec_hub_descartado",
+      "temas_destino_propuestos": [
+        "reversing-y-limites-de-acceso",
+        "historial-y-vias-descartadas"
+      ]
+    },
+    {
+      "identificador": "F14",
+      "ruta": "Debian/cambiar-usbnet-em061k.py",
+      "bytes": 24662,
+      "lineas": 721,
+      "sha256": "4537fc3831122a76c0ef09788a8a69b3c07c95d0a141c96bfdc65f0712d368c6",
+      "tipo": "codigo",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "archivar_prototipo_0xe4_no_utilizable_en_composicion_observada",
+      "temas_destino_propuestos": [
+        "diagnostico-usb-qmi-dtr",
+        "reversing-y-limites-de-acceso",
+        "historial-y-vias-descartadas"
+      ]
+    },
+    {
+      "identificador": "F15",
+      "ruta": "Debian/SIM.txt",
+      "bytes": 86,
+      "lineas": 4,
+      "sha256": null,
+      "tipo": "credenciales",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "parametrizar_y_no_copiar_valores_en_variante_distribuible",
+      "temas_destino_propuestos": [
+        "mbim-sim-fcc-datos"
+      ],
+      "contiene_credenciales_literales": true,
+      "valores_privados_incluidos_en_inventario": false
+    },
+    {
+      "identificador": "F16",
+      "ruta": "Debian/AGENTS.md",
+      "bytes": 143,
+      "lineas": 5,
+      "sha256": null,
+      "tipo": "reglas",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "archivar_como_procedencia_sin_activar_como_instrucciones_de_skill",
+      "temas_destino_propuestos": [
+        "indice-y-evidencias"
+      ]
+    },
+    {
+      "identificador": "F17",
+      "ruta": "Debian/CLAUDE.md",
+      "bytes": 11,
+      "lineas": 1,
+      "sha256": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49",
+      "tipo": "reglas",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "archivar_como_procedencia",
+      "temas_destino_propuestos": [
+        "indice-y-evidencias"
+      ]
+    },
+    {
+      "identificador": "F18",
+      "ruta": "Debian/<DIRECTIVAS_LOCALES>",
+      "bytes": 176,
+      "lineas": 11,
+      "sha256": null,
+      "tipo": "reglas",
+      "revision": "lectura_completa",
+      "tratamiento_propuesto": "registrar_referencias_ausentes_sin_inventar_contenido",
+      "temas_destino_propuestos": [
+        "indice-y-evidencias"
+      ]
+    }
+  ],
+  "archivos_creados_para_directiva_de_raiz": [
+    "<DIRECTIVA_RAIZ_1>",
+    "<DIRECTIVA_RAIZ_2>",
+    "<DIRECTIVA_RAIZ_3>"
+  ],
+  "entregables_de_revision": [
+    "PropuestaSkillEM061KGL.md",
+    "InventarioFuentesSkillEM061KGL.json"
+  ]
+}

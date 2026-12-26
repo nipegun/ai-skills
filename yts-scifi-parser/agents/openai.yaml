@@ -1,0 +1,4 @@
+interface:
+  display_name: "YTS Sci-Fi Parser"
+  short_description: "Consulta y compara películas de ciencia ficción"
+  default_prompt: "Usa $yts-scifi-parser para consultar las películas de ciencia ficción disponibles en YTS."

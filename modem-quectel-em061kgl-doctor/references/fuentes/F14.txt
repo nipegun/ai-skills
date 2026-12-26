@@ -1,0 +1,721 @@
+#!/usr/bin/env python3
+"""Consulta y cambia usbnet en una Quectel EM061K sin puerto AT USB.
+
+El firmware de la EM061K registra un servicio QMI interno de archivos con el
+identificador 0xE4. Este programa intenta usar ese servicio para abrir el
+canal AT interno /dev/smd8 y enviar AT+QCFG="usbnet" desde Debian.
+
+El subcomando ``diagnosticar`` no abre ningún archivo dentro del módem ni
+modifica su estado. ``consultar`` sólo envía una consulta AT. El cambio sólo
+se realiza con el subcomando explícito ``cambiar``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ctypes
+import errno
+import fcntl
+import glob
+import getpass
+import os
+import re
+import select
+import struct
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Iterable
+
+
+VID_QUECTEL = 0x2C7C
+PID_EM061K = 0x6008
+SERVICIO_CTL = 0x00
+SERVICIO_ARCHIVOS_QUECTEL = 0xE4
+INTERFAZ_GPS_QMUX = 2
+
+
+class ErrorUsbnet(RuntimeError):
+    """Error controlado que se puede mostrar directamente al usuario."""
+
+
+def _tlv(tipo: int, valor: bytes) -> bytes:
+    return struct.pack("<BH", tipo, len(valor)) + valor
+
+
+def _leer_tlvs(datos: bytes) -> dict[int, list[bytes]]:
+    resultado: dict[int, list[bytes]] = {}
+    posicion = 0
+    while posicion < len(datos):
+        if posicion + 3 > len(datos):
+            raise ErrorUsbnet("La respuesta QMI contiene una cabecera TLV truncada")
+        tipo, longitud = struct.unpack_from("<BH", datos, posicion)
+        posicion += 3
+        final = posicion + longitud
+        if final > len(datos):
+            raise ErrorUsbnet("La respuesta QMI contiene un valor TLV truncado")
+        resultado.setdefault(tipo, []).append(datos[posicion:final])
+        posicion = final
+    return resultado
+
+
+@dataclass(frozen=True)
+class MensajeQmi:
+    servicio: int
+    cliente: int
+    transaccion: int
+    identificador: int
+    indicadores: int
+    tlvs: dict[int, list[bytes]]
+    bruto: bytes
+
+
+def _crear_mensaje(
+    servicio: int,
+    cliente: int,
+    transaccion: int,
+    identificador: int,
+    tlvs: Iterable[bytes] = (),
+) -> bytes:
+    carga = b"".join(tlvs)
+    if servicio == SERVICIO_CTL:
+        cabecera_qmi = struct.pack(
+            "<BBHH", 0x00, transaccion & 0xFF, identificador, len(carga)
+        )
+    else:
+        cabecera_qmi = struct.pack(
+            "<BHHH", 0x00, transaccion & 0xFFFF, identificador, len(carga)
+        )
+    cuerpo = struct.pack("<BBB", 0x00, servicio, cliente) + cabecera_qmi + carga
+    # QMUX cuenta todos los bytes posteriores al marcador, incluido el propio
+    # campo de longitud de dos bytes.
+    return b"\x01" + struct.pack("<H", len(cuerpo) + 2) + cuerpo
+
+
+def _analizar_mensaje(datos: bytes) -> MensajeQmi:
+    if len(datos) < 12 or datos[0] != 0x01:
+        raise ErrorUsbnet(f"Trama QMUX no válida: {datos.hex()}")
+    longitud = struct.unpack_from("<H", datos, 1)[0]
+    total = longitud + 1
+    if total > len(datos):
+        raise ErrorUsbnet("La trama QMUX está truncada")
+    servicio = datos[4]
+    cliente = datos[5]
+    if servicio == SERVICIO_CTL:
+        indicadores, transaccion, identificador, longitud_tlvs = struct.unpack_from(
+            "<BBHH", datos, 6
+        )
+        inicio = 12
+    else:
+        indicadores, transaccion, identificador, longitud_tlvs = struct.unpack_from(
+            "<BHHH", datos, 6
+        )
+        inicio = 13
+    final = inicio + longitud_tlvs
+    if final > total:
+        raise ErrorUsbnet("La carga TLV declarada excede la trama QMUX")
+    return MensajeQmi(
+        servicio=servicio,
+        cliente=cliente,
+        transaccion=transaccion,
+        identificador=identificador,
+        indicadores=indicadores,
+        tlvs=_leer_tlvs(datos[inicio:final]),
+        bruto=datos[:total],
+    )
+
+
+class Transporte:
+    """Interfaz mínima común de los dos transportes disponibles."""
+
+    descripcion: str
+
+    def enviar(self, datos: bytes) -> None:
+        raise NotImplementedError
+
+    def recibir(self, espera: float) -> bytes:
+        raise NotImplementedError
+
+    def cerrar(self) -> None:
+        raise NotImplementedError
+
+
+class TransporteWdm(Transporte):
+    def __init__(self, ruta: str):
+        self.ruta = ruta
+        self.descripcion = f"QMI por {ruta}"
+        self.fd = os.open(
+            ruta, os.O_RDWR | os.O_EXCL | os.O_NONBLOCK | os.O_CLOEXEC
+        )
+
+    def enviar(self, datos: bytes) -> None:
+        escritos = os.write(self.fd, datos)
+        if escritos != len(datos):
+            raise ErrorUsbnet(
+                f"Escritura QMI incompleta: {escritos} de {len(datos)} bytes"
+            )
+
+    def recibir(self, espera: float) -> bytes:
+        legibles, _, _ = select.select([self.fd], [], [], espera)
+        if not legibles:
+            raise TimeoutError("Tiempo de espera agotado al leer QMI")
+        return os.read(self.fd, 16384)
+
+    def cerrar(self) -> None:
+        if getattr(self, "fd", -1) >= 0:
+            os.close(self.fd)
+            self.fd = -1
+
+
+class TransferenciaControlUsb(ctypes.Structure):
+    _fields_ = [
+        ("tipo_solicitud", ctypes.c_ubyte),
+        ("solicitud", ctypes.c_ubyte),
+        ("valor", ctypes.c_ushort),
+        ("indice", ctypes.c_ushort),
+        ("longitud", ctypes.c_ushort),
+        ("espera_ms", ctypes.c_uint),
+        ("datos", ctypes.c_void_p),
+    ]
+
+
+def _ioc(direccion: int, tipo: int, numero: int, tamano: int) -> int:
+    return (direccion << 30) | (tamano << 16) | (tipo << 8) | numero
+
+
+USBDEVFS_CONTROL = _ioc(
+    3, ord("U"), 0, ctypes.sizeof(TransferenciaControlUsb)
+)
+USBDEVFS_CLAIMINTERFACE = _ioc(2, ord("U"), 15, ctypes.sizeof(ctypes.c_uint))
+USBDEVFS_RELEASEINTERFACE = _ioc(2, ord("U"), 16, ctypes.sizeof(ctypes.c_uint))
+
+
+class TransporteUsbControl(Transporte):
+    """Tramas encapsuladas mediante el control CDC de una interfaz USB."""
+
+    def __init__(self, ruta: str, interfaz: int):
+        self.ruta = ruta
+        self.interfaz = interfaz
+        self.descripcion = f"QMUX USB por {ruta}, interfaz {interfaz}"
+        self.fd = os.open(ruta, os.O_RDWR | os.O_CLOEXEC)
+        self._reclamada = False
+        argumento = bytearray(struct.pack("I", interfaz))
+        try:
+            fcntl.ioctl(self.fd, USBDEVFS_CLAIMINTERFACE, argumento, True)
+            self._reclamada = True
+        except OSError as exc:
+            if exc.errno not in (errno.EBUSY, errno.ENODATA, errno.EINVAL):
+                self.cerrar()
+                raise
+
+    def _control(
+        self,
+        tipo: int,
+        solicitud: int,
+        valor: int,
+        indice: int,
+        datos: bytes | bytearray,
+        espera_ms: int,
+    ) -> bytes | int:
+        if isinstance(datos, bytes):
+            buffer = ctypes.create_string_buffer(datos, len(datos))
+        else:
+            buffer = (ctypes.c_ubyte * len(datos)).from_buffer(datos)
+        transferencia = TransferenciaControlUsb(
+            tipo,
+            solicitud,
+            valor,
+            indice,
+            len(datos),
+            espera_ms,
+            ctypes.addressof(buffer),
+        )
+        resultado = fcntl.ioctl(self.fd, USBDEVFS_CONTROL, transferencia)
+        if tipo & 0x80:
+            return bytes(buffer)[:resultado]
+        return resultado
+
+    def enviar(self, datos: bytes) -> None:
+        resultado = self._control(
+            0x21, 0x00, 0, self.interfaz, datos, espera_ms=3000
+        )
+        if resultado != len(datos):
+            raise ErrorUsbnet(
+                f"Transferencia USB incompleta: {resultado} de {len(datos)} bytes"
+            )
+
+    def recibir(self, espera: float) -> bytes:
+        limite = time.monotonic() + espera
+        ultimo_error: OSError | None = None
+        while time.monotonic() < limite:
+            # El gadget de esta EM061K rechaza GET_ENCAPSULATED_RESPONSE con
+            # más de 4096 bytes mediante EINVAL.
+            buffer = bytearray(4096)
+            try:
+                resultado = self._control(
+                    0xA1, 0x01, 0, self.interfaz, buffer, espera_ms=1000
+                )
+                assert isinstance(resultado, bytes)
+                if resultado:
+                    return resultado
+            except OSError as exc:
+                ultimo_error = exc
+                if exc.errno not in (
+                    errno.EAGAIN,
+                    errno.EBUSY,
+                    errno.ENODATA,
+                    errno.EPIPE,
+                    errno.ETIMEDOUT,
+                ):
+                    raise
+            time.sleep(0.05)
+        detalle = f": {ultimo_error}" if ultimo_error else ""
+        raise TimeoutError(f"Tiempo de espera agotado al leer el control USB{detalle}")
+
+    def cerrar(self) -> None:
+        if getattr(self, "fd", -1) < 0:
+            return
+        if getattr(self, "_reclamada", False):
+            argumento = bytearray(struct.pack("I", self.interfaz))
+            try:
+                fcntl.ioctl(self.fd, USBDEVFS_RELEASEINTERFACE, argumento, True)
+            except OSError:
+                pass
+        os.close(self.fd)
+        self.fd = -1
+
+
+def _dispositivo_usb_em061k() -> tuple[str, Path] | None:
+    for dispositivo in sorted(Path("/sys/bus/usb/devices").glob("*")):
+        try:
+            vid = int((dispositivo / "idVendor").read_text().strip(), 16)
+            pid = int((dispositivo / "idProduct").read_text().strip(), 16)
+            bus = int((dispositivo / "busnum").read_text().strip())
+            numero = int((dispositivo / "devnum").read_text().strip())
+        except (FileNotFoundError, ValueError, PermissionError):
+            continue
+        if vid == VID_QUECTEL and pid == PID_EM061K:
+            return f"/dev/bus/usb/{bus:03d}/{numero:03d}", dispositivo
+    return None
+
+
+def _wdm_em061k() -> str | None:
+    for ruta in sorted(glob.glob("/dev/cdc-wdm*")):
+        nombre = Path(ruta).name
+        base = Path("/sys/class/usbmisc") / nombre / "device"
+        try:
+            actual = base.resolve()
+        except FileNotFoundError:
+            continue
+        for padre in (actual, *actual.parents):
+            try:
+                vid = int((padre / "idVendor").read_text().strip(), 16)
+                pid = int((padre / "idProduct").read_text().strip(), 16)
+            except (FileNotFoundError, ValueError, PermissionError):
+                continue
+            if vid == VID_QUECTEL and pid == PID_EM061K:
+                return ruta
+    return None
+
+
+def _abrir_transporte(argumentos: argparse.Namespace) -> Transporte:
+    if argumentos.wdm:
+        return TransporteWdm(argumentos.wdm)
+    if argumentos.usb:
+        return TransporteUsbControl(argumentos.usb, argumentos.interfaz)
+
+    encontrado = _dispositivo_usb_em061k()
+    if encontrado:
+        ruta_usb, _ = encontrado
+        if os.access(ruta_usb, os.R_OK | os.W_OK):
+            return TransporteUsbControl(ruta_usb, argumentos.interfaz)
+
+    ruta_wdm = _wdm_em061k()
+    if ruta_wdm and os.access(ruta_wdm, os.R_OK | os.W_OK):
+        return TransporteWdm(ruta_wdm)
+
+    rutas = []
+    if ruta_wdm:
+        rutas.append(ruta_wdm)
+    if encontrado:
+        rutas.append(encontrado[0])
+    if rutas:
+        lista = " ".join(rutas)
+        raise PermissionError(
+            "Falta permiso de lectura y escritura. Ejecute este programa con sudo "
+            f"o conceda una ACL temporal:\n  sudo setfacl -m u:{getpass.getuser()}:rw {lista}"
+        )
+    raise ErrorUsbnet("No se ha encontrado la Quectel EM061K 2c7c:6008")
+
+
+class SesionQmi:
+    def __init__(self, transporte: Transporte):
+        self.transporte = transporte
+        self.transaccion_ctl = 1
+        self.transaccion_servicio = 1
+
+    def _siguiente_ctl(self) -> int:
+        valor = self.transaccion_ctl
+        self.transaccion_ctl = 1 if valor >= 255 else valor + 1
+        return valor
+
+    def _siguiente_servicio(self) -> int:
+        valor = self.transaccion_servicio
+        self.transaccion_servicio = 1 if valor >= 65535 else valor + 1
+        return valor
+
+    def ejecutar(
+        self,
+        servicio: int,
+        cliente: int,
+        identificador: int,
+        tlvs: Iterable[bytes] = (),
+        espera: float = 5.0,
+    ) -> MensajeQmi:
+        transaccion = (
+            self._siguiente_ctl()
+            if servicio == SERVICIO_CTL
+            else self._siguiente_servicio()
+        )
+        solicitud = _crear_mensaje(
+            servicio, cliente, transaccion, identificador, tlvs
+        )
+        self.transporte.enviar(solicitud)
+        limite = time.monotonic() + espera
+        while True:
+            restante = limite - time.monotonic()
+            if restante <= 0:
+                raise TimeoutError(
+                    f"No llegó la respuesta QMI del servicio 0x{servicio:02x}, "
+                    f"mensaje 0x{identificador:04x}"
+                )
+            bruto = self.transporte.recibir(restante)
+            respuesta = _analizar_mensaje(bruto)
+            if (
+                respuesta.servicio == servicio
+                and respuesta.cliente == cliente
+                and respuesta.transaccion == transaccion
+                and respuesta.identificador == identificador
+            ):
+                return respuesta
+
+    @staticmethod
+    def comprobar_resultado_estandar(respuesta: MensajeQmi) -> None:
+        valores = respuesta.tlvs.get(0x02)
+        if not valores or len(valores[0]) < 4:
+            raise ErrorUsbnet("La respuesta no contiene el resultado QMI estándar")
+        resultado, error = struct.unpack_from("<HH", valores[0])
+        if resultado != 0:
+            raise ErrorUsbnet(
+                f"La operación QMI falló: resultado {resultado}, error {error}"
+            )
+
+    def sincronizar(self) -> None:
+        respuesta = self.ejecutar(SERVICIO_CTL, 0, 0x0027, espera=3.0)
+        self.comprobar_resultado_estandar(respuesta)
+
+    def versiones(self) -> list[tuple[int, int, int]]:
+        respuesta = self.ejecutar(SERVICIO_CTL, 0, 0x0021, espera=5.0)
+        self.comprobar_resultado_estandar(respuesta)
+        valores = respuesta.tlvs.get(0x01, [])
+        if not valores:
+            return []
+        valor = valores[0]
+        if not valor:
+            return []
+        cantidad = valor[0]
+        servicios = []
+        posicion = 1
+        for _ in range(cantidad):
+            if posicion + 5 > len(valor):
+                break
+            servicio, mayor, menor = struct.unpack_from("<BHH", valor, posicion)
+            servicios.append((servicio, mayor, menor))
+            posicion += 5
+        return servicios
+
+    def reservar_cliente(self, servicio: int) -> int:
+        respuesta = self.ejecutar(
+            SERVICIO_CTL,
+            0,
+            0x0022,
+            [_tlv(0x01, bytes([servicio]))],
+            espera=5.0,
+        )
+        self.comprobar_resultado_estandar(respuesta)
+        valores = respuesta.tlvs.get(0x01)
+        if not valores or len(valores[0]) < 2 or valores[0][0] != servicio:
+            raise ErrorUsbnet("CTL no devolvió un cliente válido")
+        return valores[0][1]
+
+    def liberar_cliente(self, servicio: int, cliente: int) -> None:
+        respuesta = self.ejecutar(
+            SERVICIO_CTL,
+            0,
+            0x0023,
+            [_tlv(0x01, bytes([servicio, cliente]))],
+            espera=5.0,
+        )
+        self.comprobar_resultado_estandar(respuesta)
+
+
+def _u32_tlv(respuesta: MensajeQmi, tipo: int) -> int:
+    valores = respuesta.tlvs.get(tipo)
+    if not valores or len(valores[0]) < 4:
+        raise ErrorUsbnet(f"Falta el entero TLV 0x{tipo:02x} esperado")
+    return struct.unpack_from("<I", valores[0])[0]
+
+
+class CanalAtInterno:
+    def __init__(self, sesion: SesionQmi, cliente: int):
+        self.sesion = sesion
+        self.cliente = cliente
+        self.fd_remoto: int | None = None
+
+    def abrir(self) -> None:
+        indicadores = os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK
+        respuesta = self.sesion.ejecutar(
+            SERVICIO_ARCHIVOS_QUECTEL,
+            self.cliente,
+            0x0001,
+            [
+                _tlv(0x01, b"/dev/smd8"),
+                _tlv(0x02, struct.pack("<I", indicadores)),
+            ],
+        )
+        estado = _u32_tlv(respuesta, 0x01)
+        descriptor = _u32_tlv(respuesta, 0x02)
+        if estado != 0:
+            raise ErrorUsbnet(
+                "El servicio 0xE4 no pudo abrir /dev/smd8 dentro del módem"
+            )
+        self.fd_remoto = descriptor
+
+    def escribir(self, datos: bytes) -> None:
+        if self.fd_remoto is None:
+            raise ErrorUsbnet("El canal AT interno no está abierto")
+        respuesta = self.sesion.ejecutar(
+            SERVICIO_ARCHIVOS_QUECTEL,
+            self.cliente,
+            0x0004,
+            [
+                _tlv(0x01, struct.pack("<I", self.fd_remoto)),
+                _tlv(0x02, datos),
+            ],
+        )
+        estado = _u32_tlv(respuesta, 0x01)
+        escritos = _u32_tlv(respuesta, 0x02)
+        if estado != 0 or escritos != len(datos):
+            raise ErrorUsbnet(
+                f"No se pudo escribir la orden AT completa ({escritos}/{len(datos)})"
+            )
+
+    def leer(self, cantidad: int = 2048) -> bytes:
+        if self.fd_remoto is None:
+            raise ErrorUsbnet("El canal AT interno no está abierto")
+        respuesta = self.sesion.ejecutar(
+            SERVICIO_ARCHIVOS_QUECTEL,
+            self.cliente,
+            0x0003,
+            [
+                _tlv(0x01, struct.pack("<I", self.fd_remoto)),
+                _tlv(0x02, struct.pack("<I", cantidad)),
+            ],
+        )
+        estado = _u32_tlv(respuesta, 0x01)
+        if estado != 0:
+            return b""
+        valores = respuesta.tlvs.get(0x02, [])
+        return valores[0] if valores else b""
+
+    def vaciar(self) -> None:
+        for _ in range(8):
+            if not self.leer():
+                return
+
+    def ejecutar_at(self, orden: str, espera: float = 8.0) -> str:
+        self.vaciar()
+        self.escribir(orden.encode("ascii") + b"\r")
+        limite = time.monotonic() + espera
+        acumulado = bytearray()
+        while time.monotonic() < limite:
+            time.sleep(0.15)
+            fragmento = self.leer()
+            if fragmento:
+                acumulado.extend(fragmento)
+                texto = acumulado.decode("utf-8", "replace")
+                if re.search(r"(?:^|\r?\n)(?:OK|ERROR|\+CM[ES] ERROR:.*)\r?\n", texto):
+                    return texto
+        texto = acumulado.decode("utf-8", "replace")
+        if texto:
+            return texto
+        raise TimeoutError(f"El canal interno no respondió a {orden}")
+
+    def cerrar(self) -> None:
+        if self.fd_remoto is None:
+            return
+        descriptor = self.fd_remoto
+        self.fd_remoto = None
+        respuesta = self.sesion.ejecutar(
+            SERVICIO_ARCHIVOS_QUECTEL,
+            self.cliente,
+            0x0005,
+            [_tlv(0x01, struct.pack("<I", descriptor))],
+        )
+        estado = _u32_tlv(respuesta, 0x01)
+        if estado != 0:
+            raise ErrorUsbnet("El módem no pudo cerrar el canal AT interno")
+
+
+def _mostrar_respuesta(texto: str) -> None:
+    print(texto.replace("\r", "").strip())
+
+
+def _extraer_modo(texto: str) -> int:
+    coincidencia = re.search(r'\+QCFG:\s*"usbnet"\s*,\s*([0-3])', texto)
+    if not coincidencia:
+        raise ErrorUsbnet("La respuesta no contiene el modo +QCFG usbnet")
+    return int(coincidencia.group(1))
+
+
+def _usar_canal_at(sesion: SesionQmi, accion: str, reiniciar: bool) -> None:
+    cliente = sesion.reservar_cliente(SERVICIO_ARCHIVOS_QUECTEL)
+    canal = CanalAtInterno(sesion, cliente)
+    try:
+        canal.abrir()
+        consulta = canal.ejecutar_at('AT+QCFG="usbnet"')
+        print("Respuesta de la consulta:")
+        _mostrar_respuesta(consulta)
+        modo = _extraer_modo(consulta)
+        print(f"Modo usbnet actual confirmado: {modo}")
+
+        if accion == "consultar":
+            return
+        if modo == 2:
+            print("El módem ya está configurado en usbnet=2; no se modifica nada.")
+            return
+        if modo != 0:
+            raise ErrorUsbnet(
+                f"Se esperaba usbnet=0 y se recibió usbnet={modo}; se cancela el cambio"
+            )
+
+        print('Enviando AT+QCFG="usbnet",2...')
+        cambio = canal.ejecutar_at('AT+QCFG="usbnet",2', espera=15.0)
+        _mostrar_respuesta(cambio)
+        if not re.search(r"(?:^|\r?\n)OK\r?\n", cambio):
+            raise ErrorUsbnet("El módem no confirmó el cambio con OK")
+
+        verificacion = canal.ejecutar_at('AT+QCFG="usbnet"')
+        print("Verificación persistente:")
+        _mostrar_respuesta(verificacion)
+        nuevo_modo = _extraer_modo(verificacion)
+        if nuevo_modo != 2:
+            raise ErrorUsbnet(
+                f"La lectura posterior devolvió usbnet={nuevo_modo}, no usbnet=2"
+            )
+        print("usbnet=2 ha quedado guardado en la memoria persistente del módulo.")
+
+        if reiniciar:
+            print("Solicitando el reinicio del módulo con AT+CFUN=1,1...")
+            try:
+                respuesta = canal.ejecutar_at("AT+CFUN=1,1", espera=15.0)
+                _mostrar_respuesta(respuesta)
+            except (OSError, TimeoutError, ErrorUsbnet):
+                print("El transporte desapareció durante el reinicio, como era esperable.")
+    finally:
+        try:
+            canal.cerrar()
+        except (OSError, TimeoutError, ErrorUsbnet):
+            if not reiniciar:
+                raise
+        try:
+            sesion.liberar_cliente(SERVICIO_ARCHIVOS_QUECTEL, cliente)
+        except (OSError, TimeoutError, ErrorUsbnet):
+            if not reiniciar:
+                raise
+
+
+def _crear_argumentos() -> argparse.ArgumentParser:
+    analizador = argparse.ArgumentParser(
+        description="Cambia usbnet=0 a usbnet=2 en una Quectel EM061K"
+    )
+    analizador.add_argument(
+        "accion", choices=("diagnosticar", "consultar", "cambiar")
+    )
+    grupo = analizador.add_mutually_exclusive_group()
+    grupo.add_argument("--usb", help="nodo usbfs, por ejemplo /dev/bus/usb/003/003")
+    grupo.add_argument("--wdm", help="nodo QMI, por ejemplo /dev/cdc-wdm1")
+    analizador.add_argument(
+        "--interfaz",
+        type=int,
+        default=INTERFAZ_GPS_QMUX,
+        help="interfaz QMUX usada con --usb (predeterminado: 2)",
+    )
+    analizador.add_argument(
+        "--reiniciar",
+        action="store_true",
+        help="después del cambio, solicita un reinicio mediante AT+CFUN=1,1",
+    )
+    return analizador
+
+
+def main() -> int:
+    argumentos = _crear_argumentos().parse_args()
+    if argumentos.reiniciar and argumentos.accion != "cambiar":
+        raise ErrorUsbnet("--reiniciar sólo se admite junto con cambiar")
+
+    transporte = _abrir_transporte(argumentos)
+    print(f"Transporte: {transporte.descripcion}")
+    sesion = SesionQmi(transporte)
+    try:
+        try:
+            sesion.sincronizar()
+            print("Sincronización CTL: correcta")
+        except ErrorUsbnet as exc:
+            print(f"Aviso durante CTL Sync: {exc}")
+
+        servicios: list[tuple[int, int, int]] = []
+        try:
+            servicios = sesion.versiones()
+            lista = ", ".join(
+                f"0x{servicio:02X}({mayor}.{menor})"
+                for servicio, mayor, menor in servicios
+            )
+            print(f"Servicios anunciados ({len(servicios)}): {lista}")
+        except (TimeoutError, ErrorUsbnet) as exc:
+            print(f"Aviso: no se pudo enumerar versiones: {exc}")
+
+        anunciado = any(
+            servicio == SERVICIO_ARCHIVOS_QUECTEL
+            for servicio, _, _ in servicios
+        )
+        print(
+            "Servicio Quectel 0xE4 anunciado: " + ("sí" if anunciado else "no")
+        )
+
+        if argumentos.accion == "diagnosticar":
+            cliente = sesion.reservar_cliente(SERVICIO_ARCHIVOS_QUECTEL)
+            print(f"Reserva inocua de cliente 0xE4: correcta (cliente {cliente})")
+            sesion.liberar_cliente(SERVICIO_ARCHIVOS_QUECTEL, cliente)
+            print("Cliente 0xE4 liberado correctamente; no se ha modificado el módem.")
+            return 0
+
+        _usar_canal_at(sesion, argumentos.accion, argumentos.reiniciar)
+        return 0
+    finally:
+        transporte.cerrar()
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except KeyboardInterrupt:
+        print("Interrumpido por el usuario", file=sys.stderr)
+        raise SystemExit(130)
+    except PermissionError as exc:
+        print(f"ERROR DE PERMISOS: {exc}", file=sys.stderr)
+        raise SystemExit(2)
+    except (ErrorUsbnet, OSError, TimeoutError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1)

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Libro PDF a Markdown"
+  short_description: "Convierte libros PDF a Markdown fiel"
+  default_prompt: "Usa $pdf-book-to-markdown para convertir este libro en PDF en un Markdown fiel y nombrarlo por año, título y autor."

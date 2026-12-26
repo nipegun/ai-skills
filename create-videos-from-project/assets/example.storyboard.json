@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "project": "Create Videos from Project",
+  "language": "es",
+  "fps": 30,
+  "scenes": [
+    {
+      "id": "presentacion", "kind": "title",
+      "eyebrow": "DEL CÓDIGO A LA EXPLICACIÓN",
+      "title": "Tu proyecto, en movimiento",
+      "text": "Explica qué hace, cómo se instala y cómo se usa.",
+      "duration": 5,
+      "narration": "Convierte un repositorio en una presentación visual de tu proyecto.",
+      "sources": ["SKILL.md: Del proyecto al guion"]
+    },
+    {
+      "id": "contenido", "kind": "cards",
+      "eyebrow": "UNA HISTORIA CLARA",
+      "title": "De la idea al primer resultado",
+      "items": ["Qué problema resuelve", "Cómo empezar", "Qué puedes conseguir"],
+      "duration": 5,
+      "narration": "Presenta su utilidad, una ruta de instalación y un ejemplo de uso.",
+      "sources": ["SKILL.md: Del proyecto al guion"]
+    },
+    {
+      "id": "instalacion", "kind": "terminal",
+      "eyebrow": "MOTOR LOCAL · PYTHON + FFMPEG",
+      "title": "Anima comandos y ejemplos",
+      "label": "Ejemplo del motor · no ejecuta el texto",
+      "code": "python3 scripts/render_video.py \\\n  assets/example.storyboard.json \\\n  --out /tmp/intro-demo",
+      "duration": 6,
+      "narration": "El motor convierte un guion editable en vídeos. Requiere Python, Pillow y FFmpeg.",
+      "sources": ["references/storyboard.md: Uso"]
+    },
+    {
+      "id": "flujo", "kind": "steps",
+      "eyebrow": "DEL REPOSITORIO AL VÍDEO",
+      "title": "Un proceso que puedes revisar",
+      "items": ["Analizar", "Escribir", "Animar", "Comprobar"],
+      "duration": 5,
+      "narration": "El agente analiza el proyecto, prepara el guion y comprueba las exportaciones.",
+      "sources": ["SKILL.md: Comprobación y entrega"]
+    },
+    {
+      "id": "formatos", "kind": "title",
+      "eyebrow": "LA MISMA HISTORIA · DOS COMPOSICIONES",
+      "title": "Para la pantalla y para la sala",
+      "text": "16:9 para YouTube.\n4:3 para presentaciones con proyector.",
+      "duration": 5,
+      "narration": "Conserva el contenido y adapta la composición a cada formato.",
+      "sources": ["SKILL.md: Dos composiciones obligatorias"]
+    }
+  ]
+}

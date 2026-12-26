@@ -1,0 +1,4 @@
+interface:
+  display_name: "Flickr Album Downloader"
+  short_description: "Descarga fotos completas de álbumes de Flickr"
+  default_prompt: "Usa $flickr-album-downloader para bajar todas las fotos de este álbum de Flickr: <URL>."

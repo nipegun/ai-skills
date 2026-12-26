@@ -1,0 +1,4 @@
+interface:
+  display_name: "Generador de enlaces de fútbol en directo"
+  short_description: "Abre streams en VLC o navegador DRM"
+  default_prompt: "Use $generate-futbol-streaming-links para capturar emisiones de futbol-libres.su y generar lanzadores SinDRM- para VLC o DRM- para el reproductor web."

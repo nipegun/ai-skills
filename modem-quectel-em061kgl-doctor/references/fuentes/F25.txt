@@ -1,0 +1,205 @@
+# Recuperación autónoma de la EM061K-GL: análisis del firmware 01.015
+
+Fecha: 17 de noviembre de 2026. Estado: investigación abierta; la composición
+del módem no se ha cambiado a MBIM.
+
+La directiva vigente descarta cualquier vía que dependa de solicitar soporte,
+documentación o intervención a Quectel, Lenovo u otros terceros. La investigación
+usa firmware público, documentación pública y análisis local. El antiguo borrador
+de solicitud se conserva marcado como descartado y no se ha enviado.
+
+## Resultado principal
+
+El kernel y los programas del firmware distinguen tres rutas de control USB.
+La evidencia estática respalda esta correspondencia para la composición observada:
+
+| Interfaz o función | Nodo **dentro del módem** | Programa consumidor |
+|---|---|---|
+| MI_00 RmNet, `gsi.rmnet` | `/dev/rmnet_ctrl` | `qti` |
+| MI_02 GPS, `gsi.gps` | `/dev/gps` | `qmuxbridge` |
+| Función `gsi.mbim` | `/dev/android_mbim` | `mbimd` |
+
+Las dos primeras interfaces están presentes en los descriptores USB medidos.
+La tercera no está expuesta en la composición actual. Estos nodos son internos:
+crear archivos con esos nombres en Debian no permite acceder a ellos.
+
+El clasificador QMUX/MBIM encontrado anteriormente pertenece a `mbimd`. Por tanto,
+su existencia no acredita que un `MBIM_OPEN` enviado a MI_00 o MI_02 alcance ese
+clasificador. La separación de rutas explica los resultados negativos anteriores
+sin necesitar una carrera con ModemManager. No aporta una razón para repetir esos
+arranques ni para enviar otra vez MBIM por los mismos transportes.
+
+Esto es una reconstrucción estática que coincide con las respuestas QMUX medidas
+históricamente en ambas interfaces, **no una observación de procesos en ejecución
+dentro del módem**. Tampoco demuestra la inexistencia de toda operación propietaria
+de recuperación.
+
+El script de arranque crea varias instancias GSI, incluida MBIM, antes de enlazar
+las que forman la composición. No se debe deducir que `mbimd` esté detenido o que
+su nodo interno no exista simplemente porque MBIM no aparezca por USB.
+
+## Procedencia e integridad
+
+La revisión consultada por QMI en la sesión anterior fue
+`EM061KGLAAR01A02M2G_01.015`; véase el
+[registro de medición](../diagnostico-modem-2026-11-17.md).
+
+Se descargó el [CAB 01.015 de LVFS](https://fwupd.org/downloads/d81ba1913b5b7c898f06020d85fe0a7b6d322d94de390e817906c377437543f3-EM061KGLAAR01A02M2G_01.015.01.015.cab),
+de 83.140.362 bytes. Su SHA-256 coincide con el del nombre publicado:
+
+```text
+d81ba1913b5b7c898f06020d85fe0a7b6d322d94de390e817906c377437543f3
+```
+
+Se extrajo `firmware.zip`, después `sdxnightjar-sysfs.ubi` y
+`sdxnightjar-boot.img`. No se ejecutó ningún programa ARM ni se cargó ninguna
+imagen en el módem. Los binarios seleccionados se conservan sin permiso de
+ejecución en `extraidos015/`; el CAB conserva el conjunto completo original.
+Es un paquete público de actualización, no un volcado de la NAND del módulo
+instalado ni una copia de su configuración/calibración individual.
+
+| Objeto | SHA-256 |
+|---|---|
+| `sdxnightjar-boot.img` | `d7763f5a6dfdc9bf9f0a6cee2e77f89d1eb1dc45dedc882b1ae8257c20307c9c` |
+| `mbimd` | `4b6ca370e1d3a7cfd51686b99acf961f38acf7d77583f57b2828d08d1b45be70` |
+| `qti` | `38e8461fcfd51f9e13bc12000916574d4e5d241f54c714c6e5a7e84da2f9d24d` |
+| `qmuxbridge` | `5174dc9f2d9c821590d99dce4ac3924ce07bc69f549e3e8a8905a95c83d5ff90` |
+
+El hash de `mbimd` coincide con el recogido en la investigación histórica para
+01.015. Todos los objetos conservados, tamaños y hashes están en
+[hashes-artefactos.json](evidencias/hashes-artefactos.json).
+
+`vmlinux-to-elf 1.4.0` recuperó 88.055 símbolos del kernel ARM incluido en la
+imagen. Su versión es `5.4.219-perf`, compilada el 19 de marzo de 2025. El ELF
+generado es un artefacto de análisis, no un ELF entregado por el fabricante.
+El extractor empleó la heurística de base `0xc0008000` y advirtió sobre la
+clasificación de los offsets de kallsyms. Las entradas `_text`, `_stext`, los
+prólogos y llamadas comprobadas son coherentes con la reconstrucción; no se
+asumen correctos todos los límites de función únicamente por esa heurística.
+
+## Evidencia de las rutas
+
+1. `gsi_set_inst_name`, en `0xc068c488`, compara los nombres y asigna los
+   protocolos internos: `rmnet=2`, `mbim=3`, `gps=6`. Entre `0xc068c7d8` y
+   `0xc068c90c` selecciona el nombre del dispositivo de control y lo registra.
+   Los literales son `rmnet_ctrl` en `0xc0ec025a`, `android_mbim` en
+   `0xc0ec0265` y `gps` en `0xc0ebb3e5`. Véase
+   [gsi-asignacion-kernel015.asm](evidencias/gsi-asignacion-kernel015.asm).
+2. `gsi_alloc`, en `0xc068c344`, asigna `gsi_setup` como manejador de peticiones
+   de cada instancia. `composite_setup` selecciona la función de la interfaz
+   indicada; compartir endpoint USB de control no une las colas de los procesos.
+3. `qtid.service` inicia `/usr/bin/qti` y prepara `/dev/rmnet_ctrl` y
+   `/dev/smdcntl8`. El binario referencia esos nombres, entre otras ubicaciones,
+   en `0x5458–0x54a0`. Su tratamiento QMI identifica WDS, QOS, WDA y DFS;
+   en el dispatcher examinado, otros tipos retornan sin esas adaptaciones.
+   Esto no constituye un traductor MBIM ni demuestra que servicios internos
+   como `0xE4` sean exportables por SMD. Véase
+   [qti-rutas015.asm](evidencias/qti-rutas015.asm).
+4. `qmuxbridged.service` inicia `/usr/bin/qmuxbridge` y prepara `/dev/gps` y
+   `/dev/smdcntl1`. El binario abre esas rutas; referencias en `0x2af0` y
+   `0x2e04`, respectivamente. Véase
+   [qmuxbridge-rutas015.asm](evidencias/qmuxbridge-rutas015.asm).
+5. `mbimd` comprueba `/dev/android_mbim` con `access` en `0x4f004`, espera la
+   aparición del nodo si falta y lo abre con `open` en `0x4f05c`. Véase
+   [mbimd-espera-nodo015.asm](evidencias/mbimd-espera-nodo015.asm).
+6. Su clasificador, alrededor de `0x4e264`, distingue estado inicial, MBIM y
+   QMUX. La comprobación QMUX en `0x38fe0` examina longitud, marcador, servicio
+   y cliente CTL. No basta con que el primer byte sea `01`, que también aparece
+   en `MBIM_OPEN`. Véase
+   [clasificador-mbimd015.asm](evidencias/clasificador-mbimd015.asm).
+
+## Qué aporta la revisión del kernel USB
+
+- `ql_usb_cdev_ioctl`, en `0xc066d01c`, admite `0x7501` y `0x7502` y llama a
+  `ql_fast_usb_switch_port`. Son ioctls locales sobre `/dev/ql_usb` del módem,
+  no números de petición USB utilizables directamente desde el portátil.
+- `ql_fast_usb_switch_port`, en `0xc066c9dc`, selecciona los trabajos internos
+  `switch_at_only_work_func` o `reset_ports_work_func`. La búsqueda realizada
+  encontró una rama directa a esa función desde el ioctl. No cubre todas las
+  posibles referencias indirectas o construidas con instrucciones MOVW/MOVT.
+- `gsi_setup`, en `0xc0692520`, trata las solicitudes CDC encapsuladas y DTR,
+  junto con las específicas de red correspondientes. En el camino examinado,
+  la carga recibida se entrega a `gsi_ctrl_cmd_complete` y a la cola de la
+  instancia GSI. No se encontró ahí una orden para cambiar la composición.
+- La cola de respuestas vacía puede producir un rechazo de
+  `GET_ENCAPSULATED_RESPONSE`. Por ello, el `EPIPE` de una lectura no demuestra
+  por sí solo que el envío previo de `MBIM_OPEN` fuera rechazado: también es
+  compatible con que ningún consumidor genere una respuesta MBIM.
+
+Desensamblados: [control USB](evidencias/usb-control-kernel015.asm),
+[cambio local y envío](evidencias/usb-cambio-y-envio-kernel015.asm),
+[referencias directas](evidencias/referencias-cambio-kernel015.txt) y
+[composite_setup](evidencias/composite-setup-kernel015.asm).
+
+El código público de referencia
+[f_gsi.c de Qualcomm/AOSP](https://android.googlesource.com/kernel/msm/+/e26b0777dc92ab47d16b0134e57cd1c9e1083a9a/drivers/usb/gadget/function/f_gsi.c)
+ayudó a interpretar las estructuras, pero las direcciones y la variante GPS
+anteriores proceden del binario OEM 01.015, no de asumir que ambos kernels sean
+idénticos.
+
+## Documentación física pública
+
+Se conservaron el [manual de hardware de Quectel](https://fccid.io/XMR2023EM061KGL2/User-Manual/User-Manual-6647409.pdf)
+y las [fotos internas del expediente FCC](https://fccid.io/XMR2023EM061KGL2/Internal-Photos/Internal-Photos-6647329.pdf).
+Los hashes constan en el inventario. Las dos páginas de fotos muestran la placa
+por el mismo lado, con distintos estados del blindaje. No etiquetan un punto
+EDL ni TX/RX AT. El manual tampoco proporciona una correspondencia suficiente
+para convertir esas fotos en una instrucción de conexión física verificada.
+
+No se abrió el portátil, se cortocircuitaron pads ni se ejecutaron ciclos de
+alimentación. Estos documentos no validan un test point de otro modelo.
+
+## Continuación técnica concreta
+
+La investigación debe buscar una ruta **alcanzable desde los servicios QMI
+exportados por los transportes actuales** hacia cambio de composición, AT o
+recuperación. El código interno de `ql_usb`, `ql_usbcfg`, QDU y `0xE4` ofrece
+destinos para seguir referencias, pero ninguno es por sí mismo una entrada
+desde USB. La siguiente auditoría pendiente es el encaminamiento SMD/QMUX y
+los manejadores del firmware del procesador de módem, con procedencia y formato
+verificados antes de proponer una prueba.
+
+No se ha identificado todavía una operación alcanzable que permita cambiar
+`usbnet` de 0 a 2. No se han repetido reservas de servicios ya rechazadas,
+asignado CIDs inventados ni enviado opcodes candidatos. La vía física sólo
+podrá concretarse con identificación eléctrica verificable obtenida por medios
+propios o fuentes públicas.
+
+## Reproducción del análisis, sin acceso al módem
+
+Dependencias comprobadas: `ubi-reader 0.8.16`, `vmlinux-to-elf 1.4.0`,
+`pyelftools 0.33` y `capstone 5.0.7`, instaladas/consultadas en un entorno Python
+aislado; además, `cabextract` y `unzip`. No es necesario instalar nada dentro
+del módem. Los binarios ARM conservados sólo se leen como datos.
+
+Para reconstruir la extracción en una carpeta de trabajo nueva:
+
+```sh
+mkdir -p trabajo/cab015 trabajo/firmware015
+cabextract -d trabajo/cab015 artefactos/EM061KGLAAR01A02M2G_01.015.01.015.cab
+unzip trabajo/cab015/firmware.zip -d trabajo/firmware015
+ubireader_extract_files -o trabajo/raiz015 trabajo/firmware015/sdxnightjar-sysfs.ubi
+vmlinux-to-elf trabajo/firmware015/sdxnightjar-boot.img trabajo/kernel015.elf
+```
+
+Desde esta carpeta, con el entorno Python de análisis preparado:
+
+```sh
+python desensamblar_elf.py extraidos015/kernel015.elf gsi_set_inst_name gsi_alloc
+python desensamblar_elf.py extraidos015/kernel015.elf ql_usb_cdev_ioctl ql_fast_usb_switch_port
+python desensamblar_elf.py extraidos015/kernel015.elf ql_fast_usb_switch_port --referencias
+python desensamblar_elf.py extraidos015/rootfs/usr/bin/mbimd 0x4efd0:0x4f5d8
+python desensamblar_elf.py extraidos015/rootfs/usr/bin/mbimd 0x4e220:0x4e4c4 0x38fe0:0x3917c
+```
+
+El desensamblador es lineal: también puede mostrar tablas y literales como si
+fueran instrucciones. Los rangos no implican límites de funciones descubiertos
+automáticamente. En ejecutables PIE, los literales requieren aplicar la suma
+relativa al PC que aparece en las instrucciones; no son siempre direcciones
+absolutas. Las etiquetas PLT se añaden sólo cuando coincide el formato ARM
+clásico comprobado en estos binarios.
+
+Las comprobaciones realizadas fueron extracción e integridad del CAB,
+concordancia del hash histórico de `mbimd`, recuperación de símbolos y lectura
+de los manejadores/call sites descritos. Esta tanda no envió órdenes al módem
+ni cambió servicios, controladores, alimentación, SIM, radio o firmware.

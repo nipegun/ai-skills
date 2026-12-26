@@ -1,0 +1,3 @@
+interface:
+  display_name: "Whisper: transcribir audios"
+  short_description: "Transcripción local por lotes con Whisper.cpp"

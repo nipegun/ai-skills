@@ -1,0 +1,542 @@
+# Reflasheo de la Quectel EM061K-GL desde Debian
+
+## 1. Estado de este procedimiento
+
+Este documento describe la preparación del reflasheo completo del módem
+Quectel EM061K-GL instalado en el Lenovo ThinkPad L14 Gen 6 AMD.
+
+Estado a 16 de agosto de 2026:
+
+| Elemento | Estado |
+|---|---|
+| Fase 1: auditoría sin escritura | **Completada** |
+| Fase 1.5: diagnóstico de enlace y emulación | **Completada** |
+| Fase 2: intento operativo de entrada EDL | **Completada sin transición: rutas USB/QMI rechazadas** |
+| Integridad y firma del paquete OEM | **Verificadas** |
+| Coherencia interna de las operaciones Firehose | **Verificada** |
+| Selección del CAB 01.017 con la identidad `ROW_GENERIC_3GPP` | **Verificada en emulación** |
+| Ruta oficial EM061K-GL de MBIM a EDL | **Verificada en código y emulación; no accesible en la composición actual** |
+| Entrada reproducible en EDL | **No disponible por software en la composición actual** |
+| Enumeración del módem real como actualizable | **Bloqueada por la composición QMI actual** |
+| Autorización para escribir el módem | **Concedida expresamente el 16 de agosto de 2026** |
+| Registro de la fase operativa | [`RegistroOperativoReflasheoEM061KGL-2026-08-16.md`](./RegistroOperativoReflasheoEM061KGL-2026-08-16.md) |
+| Decisión actual | **NO-GO técnico en EDL: no es posible iniciar Sahara ni escribir** |
+
+En la fase 2, autorizada expresamente por el usuario, se envió una sola vez la
+orden de transición QCDM por cada uno de los tres transportes USB publicados y
+se probó la operación QMI DMS estándar `Set Firmware ID`. Ninguna produjo EDL:
+el módem siguió en `2c7c:6008`. No se cargó el programador Firehose y no se
+leyó, borró ni programó la memoria del módulo. Los detalles y respuestas están
+en el registro operativo enlazado arriba.
+
+El objetivo final es intentar recuperar la composición USB MBIM
+(`AT+QCFG="usbnet",2`) desde el estado RmNet persistente actual. El paquete
+contiene una orden especial de Quectel dirigida a `rawdata`, pero el análisis
+estático no demuestra que su resultado vaya a ser necesariamente
+`usbnet=2`. El reflasheo puede restaurar la configuración esperada por Lenovo,
+pero esto sigue siendo una hipótesis, no una garantía.
+
+## 2. Límites de seguridad
+
+Hasta completar las condiciones de la sección 11 no se debe ejecutar ninguna
+de estas acciones:
+
+- `fwupdmgr install`, `fwupdtool install` o `fwupdtool install-blob`;
+- transmitir manualmente la orden QCDM de cambio a EDL;
+- usar `qdl`, `qdlrs` u otra implementación Sahara/Firehose;
+- puentear contactos, puntos de prueba o pines de la tarjeta M.2;
+- usar opciones como `--force`, `--ignore-vid-pid` o equivalentes;
+- modificar el XML, el programador o cualquiera de las imágenes del CAB;
+- aplicar al módem una imagen distinta del paquete OEM exacto auditado aquí.
+
+Disponer del CAB correcto no basta. Antes de la primera escritura debe existir
+una forma comprobada de volver a `05c6:9008` después de un fallo, porque el
+propio procedimiento abre una ventana en la que el almacenamiento de arranque
+está borrado y todavía no ha sido reconstruido.
+
+## 3. Equipo y estado de partida comprobados
+
+| Elemento | Valor |
+|---|---|
+| Portátil | Lenovo ThinkPad L14 Gen 6 AMD |
+| Tipo/SKU | `21SE` / `21SECTO1WW` |
+| Sistema | Debian GNU/Linux 13 |
+| Módem | Quectel EM061K-GL |
+| VID:PID de ejecución | `2c7c:6008` |
+| Firmware instalado | `EM061KGLAAR01A02M2G_01.015` |
+| Configuración de operador | `ROW_Generic_3GPP`, revisión `08010809` |
+| Métodos de actualización declarados | `firehose`, `sahara` |
+| Puerto de control disponible | `/dev/cdc-wdm1`, QMI mediante `qmi_wwan` |
+| Puerto de diagnóstico QCDM | No está publicado |
+| Estado de radio observado | `low-power` |
+| ModemManager | `1.24.0` |
+| fwupd | `2.0.20` |
+| libxmlb | `0.3.22` |
+| libjcat | `0.2.3` |
+
+Las reglas de ModemManager instaladas reconocen `2c7c:6008` como dispositivo
+capaz de usar Sahara y Firehose. Eso describe una capacidad del modelo, pero
+no crea el puerto QCDM necesario para solicitar el cambio desde el modo de
+ejecución actual.
+
+## 4. Paquete OEM auditado
+
+Archivo local exacto:
+
+```text
+/home/<USUARIO>/.cache/gnome-software/fwupd/0c8e154a5ec1f7daf10189ab74dd837e1018823f051d13a2c613647f1832ebfc-EM061KGLAAR01A02M2G_01.017.01.017.cab
+```
+
+| Propiedad | Valor comprobado |
+|---|---|
+| Fabricante declarado | Lenovo |
+| Modelo/familia | Quectel EM061K-GL |
+| Versión ofrecida | `EM061KGLAAR01A02M2G_01.017.01.017` |
+| Protocolo | `com.qualcomm.firehose` |
+| Tamaño del CAB | 83.171.378 bytes |
+| SHA-256 del CAB | `0c8e154a5ec1f7daf10189ab74dd837e1018823f051d13a2c613647f1832ebfc` |
+| Resultado de `cabextract -t` | Los cuatro miembros son correctos |
+| Estado mostrado por fwupd | `Trusted payload` y `Trusted metadata` |
+
+Contenido exterior del CAB:
+
+| Archivo | Tamaño |
+|---|---:|
+| `README` | 868 bytes |
+| `firmware.jcat` | 27.109 bytes |
+| `firmware.metainfo.xml` | 5.954 bytes |
+| `firmware.zip` | 83.116.975 bytes |
+
+El tamaño publicado por LVFS corresponde a `firmware.zip`, no al contenedor
+CAB completo. No hay una discrepancia de contenido por esa diferencia.
+
+### 4.1. Integridad y firma
+
+`firmware.jcat` contiene las sumas SHA-1 y SHA-256 y firmas GPG y PKCS#7 para
+`firmware.zip` y `firmware.metainfo.xml`. `fwupdmgr get-details` y
+`fwupdtool get-details` verificaron la confianza de la carga y de los
+metadatos.
+
+| Objeto | SHA-1 | SHA-256 |
+|---|---|---|
+| `firmware.zip` | `a84d8122fb4268849607121eea4aa81845e7a0fc` | `fb61df94e7b673b1fc4532ab325ed1190a3b4893bbc03e68b4b6eb8110548a52` |
+| `firmware.metainfo.xml` | `c95c51dd0d95a9b5e0837f30e92e14f679472c0b` | `0080586f3540f4b85b6fd63507bd18136cef2dd3078dcb9ea25695017fd335b7` |
+
+Estas sumas coinciden exactamente con las registradas en JCat. Además,
+`unzip -t` terminó sin errores.
+
+Existe una inconsistencia menor en el texto descriptivo de los metadatos: una
+frase dice que se empaqueta la versión `01.016`, mientras que el nombre, la
+versión estructurada, el archivo ofrecido y los registros de LVFS indican
+`01.017`. No se ha encontrado una mezcla de archivos ni una suma incorrecta;
+se considera un error en la descripción, que debe conservarse anotado.
+
+## 5. Compatibilidad de identidad
+
+El CAB contiene como destino la GUID:
+
+```text
+8de4c5fc-2ae8-5c18-8c52-847aa764ccc8
+```
+
+Esa GUID es el hash estándar de fwupd de la identidad compuesta que corresponde
+al módem y a su configuración de operador actual:
+
+```text
+USB\VID_2C7C&PID_6008&REV_0504&CARRIER_ROW_GENERIC_3GPP
+```
+
+Por tanto, el paquete sí contempla esta variante concreta. Sin embargo,
+ModemManager 1.24.0 sólo está entregando actualmente a fwupd estas identidades
+genéricas:
+
+```text
+USB\VID_2C7C&PID_6008&REV_0504
+USB\VID_2C7C&PID_6008
+USB\VID_2C7C
+```
+
+Sus GUID no aparecen entre los destinos del CAB. Por eso
+`fwupdmgr get-details` puede autenticar el archivo pero muestra
+`Device was not found`, y `fwupdmgr get-devices` no publica el módem como
+actualizable.
+
+No se debe corregir esto forzando la coincidencia. La causa quedó determinada
+en la fase 1.5 y demuestra que añadir sólo la GUID tampoco bastaría.
+
+### 5.1. Causa exacta de la identidad incompleta
+
+En ModemManager 1.24.0, el constructor específico de Quectel selecciona esta
+política según el transporte:
+
+```text
+Quectel QMI  -> MM_IFACE_MODEM_FIRMWARE_IGNORE_CARRIER = TRUE
+Quectel MBIM -> MM_IFACE_MODEM_FIRMWARE_IGNORE_CARRIER = FALSE
+```
+
+Por tanto, ModemManager conoce `ROW_Generic_3GPP`, pero omite deliberadamente
+el operador al construir los identificadores de firmware de un módem Quectel
+QMI. La rama principal de ModemManager conservaba la misma política el 16 de
+agosto de 2026; una actualización ordinaria no la corrige.
+
+Además, el enlace alternativo de fwupd 2.0.20 sólo puede construir un
+dispositivo Firehose/Sahara de ejecución a partir de uno de estos puertos:
+
+| Puerto publicado por ModemManager | Clase que usa fwupd |
+|---|---|
+| MBIM | `FuMmMbimDevice` |
+| QCDM | `FuMmQcdmDevice` |
+| AT | `FuMmFirehoseDevice` |
+
+QMI sólo está contemplado para los métodos QMI-PDC/fastboot, no para
+Firehose/Sahara. La composición actual publica únicamente QMI y red. Aunque se
+parchease ModemManager para añadir el operador, fwupd seguiría sin disponer de
+un puerto MBIM, QCDM o AT que pudiera abrir para hacer el salto a EDL. No se
+modificará ModemManager ni se forzará el CAB: la solución debe recuperar un
+transporte compatible o entrar en EDL por un método específico validado.
+
+### 5.2. Selección sin hardware mediante emulación
+
+fwupd 2.0.20 contiene una prueba oficial llamada
+`Lenovo EM061KGL (MBIM -> EDL)`. Su traza representa una EM061K-GL con puertos
+MBIM, AT y red y utiliza el CAB oficial 01.013. Se hicieron tres comprobaciones
+en directorios de estado aislados y cargando sólo los complementos
+`modem_manager` y `qc_firehose`:
+
+1. La traza oficial y el CAB 01.013 completaron todo el ciclo emulado con
+   resultado correcto.
+2. El CAB Lenovo 01.017 auditado fue seleccionado por la misma traza y avanzó
+   hasta la primera transferencia de carga Firehose. Allí se detuvo porque los
+   bytes 01.017 no existen en una grabación de transferencias 01.013; es el
+   desacuerdo esperado entre las dos versiones, no un rechazo del CAB.
+3. En una copia temporal se sustituyeron únicamente los dos identificadores
+   de operador de la traza por
+   `CARRIER_ROW_GENERIC_3GPP`. El CAB 01.017 volvió a ser seleccionado y llegó
+   al mismo punto Firehose.
+
+Esto cumple la comprobación offline de selección para la identidad exacta de
+esta unidad. No demuestra que el módem real pueda entrar en EDL desde QMI ni
+autoriza una instalación. No se usó `--force`, no se abrió el puerto del módem
+real y el CAB original no fue modificado.
+
+## 6. Inventario de la carga Firehose
+
+El ZIP contiene 14 archivos. Todos los nombres utilizados por
+`firehose-rawprogram.xml` existen y no sobra ninguna imagen de partición.
+
+| Archivo | Bytes | SHA-256 |
+|---|---:|---|
+| `partition_complete_p2K_b128K.mbn` | 8.192 | `830f3e82653412ac4e5fdb732328bbaa8a5894ed4a4024a5acdc3c34c803aaeb` |
+| `tz.mbn` | 1.034.240 | `f400312ba3e47d3fb0318d209d90dff6a6b0f0c6f4ea163a65fafc0871afceb9` |
+| `devcfg.mbn` | 40.960 | `17108fc8a4ed119cf9163beecbeb909fc9a6d5ce579942a02fd671c80f9cec94` |
+| `rpm.mbn` | 167.936 | `e5acfaed2d18a426d1bb41a7ffca605c4bb2ce382028bb712d686c04e34a3ffb` |
+| `appsboot.mbn` | 595.968 | `6fe169ebd3849dab76cfd24cc2a39c991b57202e70471ff3093a5696e954d0b5` |
+| `sdxnightjar-boot.img` | 8.343.552 | `6982cbfbd950f14bd98ffecb02a9dac7ccf98aed07efedbb8864c8fc62ac60b1` |
+| `NON-HLOS.ubi` | 38.404.096 | `77e7483b77fc3265e4b13390eac647194608e3a21459d1003250a0443a127593` |
+| `sdxnightjar-recoveryfs.ubi` | 11.796.480 | `60704fa96cab56f55ffc867457b7f79ac5cef16fe33030a6a8a6391151bf0bc3` |
+| `ql-mbn.ubi` | 2.883.584 | `a44403636dd2bb42cc705b5af8f9d94d042dbcafcc40f2f47fba6e878b7463a0` |
+| `sdxnightjar-sysfs.ubi` | 42.729.472 | `b175c50551837a60f5fd57e1ff337888ccb8272e5ffde21824f94b6c41976252` |
+| `usrdata.ubi` | 1.966.080 | `aaad9d19c39eab5d5714f7662e605f03973018fd5bb223093cf5b00153ba6676` |
+| `sbl1.mbn` | 247.808 | `654f718bc8bd466e4c9eaddea91e3774e2698c2c851aee5b42a2751cf3557fd2` |
+| `firehose-rawprogram.xml` | 4.207 | `7f9963e318f4e9c10481aad0b499cd3a174962b612d2fb796791419a90b6796e` |
+| `firehose-prog.mbn` | 141.676 | `60372b8c6efbc830cb40c3e066001f7bf8cc4b3881f25f543ece8cb7908bbddc` |
+
+`firehose-prog.mbn` es un ELF ARM de 32 bits, estático, con punto de entrada
+`0x08005800`. Contiene tres certificados X.509 incrustados. Esto es coherente
+con un programador firmado por el OEM que Sahara debe autenticar, aunque su
+aceptación real por esta unidad sólo podrá comprobarse cuando exista una
+sesión EDL segura.
+
+## 7. Auditoría de `firehose-rawprogram.xml`
+
+La carga describe almacenamiento NAND con sectores de 2.048 bytes y bloques
+de 64 páginas, es decir, 128 KiB por bloque. Todas las operaciones normales se
+dirigen a la partición física `0`.
+
+Resumen:
+
+| Tipo de operación | Cantidad |
+|---|---:|
+| Borrado especial Quectel de `rawdata` | 1 |
+| Borrados NAND normales | 13 |
+| Programaciones | 13 |
+| Parches posteriores | 0 |
+
+### 7.1. Orden especial de Quectel
+
+El primer elemento es:
+
+```xml
+<erase a_rawdata_start_sector="13952"
+       b_rawdata_num_sector="512"
+       c_project_name="EM061KGL"
+       d_project_type="STD"
+       vendor="quectel" />
+```
+
+Es una orden propietaria que el programador interpreta, no un borrado NAND
+normal. El elemento no declara `SECTOR_SIZE_IN_BYTES`, por lo que no se deben
+convertir esos dos números a direcciones físicas ni sustituirlo por una orden
+genérica. La implementación `qc-firehose` de fwupd 2.0.20 reconoce y conserva
+expresamente los cinco atributos usados aquí.
+
+La existencia de esta orden hace plausible que el paquete reconstruya datos de
+configuración persistente, incluida la composición USB, pero el XML no explica
+el formato de `rawdata` ni el valor predeterminado final. No demuestra por sí
+solo que el resultado sea MBIM.
+
+### 7.2. Borrados NAND normales
+
+| Inicio (sector) | Sectores | Bytes |
+|---:|---:|---:|
+| 0 | 640 | 1.310.720 |
+| 640 | 640 | 1.310.720 |
+| 9.984 | 1.152 | 2.359.296 |
+| 11.136 | 512 | 1.048.576 |
+| 14.592 | 512 | 1.048.576 |
+| 15.104 | 768 | 1.572.864 |
+| 15.872 | 5.632 | 11.534.336 |
+| 21.504 | 28.160 | 57.671.680 |
+| 51.968 | 5.632 | 11.534.336 |
+| 57.600 | 6.912 | 14.155.776 |
+| 64.768 | 5.120 | 10.485.760 |
+| 69.888 | 33.280 | 68.157.440 |
+| 103.168 | 27.904 | 57.147.392 |
+
+Total de los borrados normales: 116.864 sectores, equivalentes a
+239.337.472 bytes. Este total no incluye la orden especial de `rawdata`.
+
+### 7.3. Programaciones
+
+| Orden | Archivo | Inicio-final | Sectores | Bytes escritos |
+|---:|---|---:|---:|---:|
+| 1 | `partition_complete_p2K_b128K.mbn` | 640-643 | 4 | 8.192 |
+| 2 | `tz.mbn` | 9.984-10.488 | 505 | 1.034.240 |
+| 3 | `devcfg.mbn` | 11.136-11.155 | 20 | 40.960 |
+| 4 | `rpm.mbn` | 14.592-14.673 | 82 | 167.936 |
+| 5 | `appsboot.mbn` | 15.104-15.394 | 291 | 595.968 |
+| 6 | `sdxnightjar-boot.img` | 15.872-19.945 | 4.074 | 8.343.552 |
+| 7 | `NON-HLOS.ubi` | 21.504-40.255 | 18.752 | 38.404.096 |
+| 8 | `sdxnightjar-boot.img` | 51.968-56.041 | 4.074 | 8.343.552 |
+| 9 | `sdxnightjar-recoveryfs.ubi` | 57.600-63.359 | 5.760 | 11.796.480 |
+| 10 | `ql-mbn.ubi` | 64.768-66.175 | 1.408 | 2.883.584 |
+| 11 | `sdxnightjar-sysfs.ubi` | 69.888-90.751 | 20.864 | 42.729.472 |
+| 12 | `usrdata.ubi` | 103.168-104.127 | 960 | 1.966.080 |
+| 13 | `sbl1.mbn` | 0-120 | 121 | 247.808 |
+
+El total programado, contando las dos copias de la imagen de arranque, es
+116.561.920 bytes.
+
+Comprobaciones realizadas:
+
+- el tamaño de cada archivo es exactamente `sectores × 2.048`;
+- cada intervalo programado está contenido en un intervalo borrado;
+- ningún intervalo programado se solapa con otro;
+- la doble escritura de `sdxnightjar-boot.img` es deliberada y usa regiones
+  distintas;
+- no existe ninguna imagen de partición sin referenciar;
+- el XML no contiene operaciones `patch`.
+
+## 8. Secuencia que ejecutaría fwupd
+
+La ruta oficial probada por fwupd para esta EM061K-GL comienza en MBIM:
+
+```text
+EM061K en ejecución con MBIM (2c7c:6008)
+  -> Device Service MBIM QDU de Quectel
+  -> orden Quectel Reboot Type = EDL
+  -> ROM EDL (05c6:9008)
+  -> protocolo Sahara
+  -> autenticación y carga en RAM de firehose-prog.mbn
+  -> configuración Firehose para NAND
+  -> todos los borrados del XML
+  -> todas las programaciones del XML
+  -> reinicio del módem
+  -> nueva enumeración USB
+```
+
+La implementación exacta crea el mensaje con
+`mbim_message_qdu_quectel_reboot_set_new()` y el valor
+`MBIM_QDU_QUECTEL_REBOOT_TYPE_EDL`. Esta es también la transición que aparece
+en la traza oficial `Lenovo EM061KGL (MBIM -> EDL)`. No puede enviarse por el
+WDM actual: ese nodo transporta QMI/QMUX y no completa `MBIM_OPEN`.
+
+fwupd también implementa una ruta alternativa desde un puerto QCDM ya
+identificado. En ese caso utiliza esta trama y espera que desaparezca el
+puerto de diagnóstico:
+
+```text
+4b 65 01 00 54 0f 7e
+```
+
+Se registra aquí para auditar el comportamiento de la herramienta, no como una
+orden que se deba transmitir manualmente. No se puede enviar por QMI, por
+MI_02 ni por un nodo USB elegido a ciegas: debe existir un puerto que ya haya
+sido identificado inequívocamente como QCDM.
+
+No existe un equivalente QMI QDU en las herramientas instaladas. QDU es aquí
+un Device Service de MBIM; el servicio QMI `0x1A` es WDA y se ocupa del formato
+de datos. `qmicli` no ofrece un grupo QDU. Enviar mensajes inventados al
+servicio `0x1A` no puede recrear la operación MBIM y queda descartado.
+
+Después del salto, la contraparte esperada es `USB\VID_05C6&PID_9008`. Sahara
+carga en RAM el programador OEM; el ejecutable no se instala como firmware por
+sí mismo. Una vez aceptado, el programador expone Firehose y realiza las
+operaciones sobre la NAND.
+
+fwupd 2.0.20 procesa primero todos los elementos `erase`, después todos los
+elementos `program` y finalmente los `patch`. En este paquete no hay parches.
+La consecuencia crítica es que el intervalo `0-639`, que contiene `sbl1`, se
+borra antes de comenzar a programar y `sbl1.mbn` no se restaura hasta la última
+programación. Un corte en esa ventana puede impedir el arranque normal del
+módulo; la única recuperación esperable sería volver a la ROM EDL y repetir
+una carga completa válida.
+
+## 9. Riesgos y estados de fallo
+
+| Momento del fallo | Estado probable | Respuesta prevista |
+|---|---|---|
+| Antes de entrar en EDL | Sin escritura; estado original | Abortar y revisar el bloqueo |
+| Ya en EDL, antes de aceptar el programador | NAND todavía sin modificar | Reinicio eléctrico controlado; comprobar enumeración |
+| Programador aceptado, antes del primer borrado | NAND previsiblemente intacta | Solicitar reinicio Firehose o ciclo eléctrico validado |
+| Después de comenzar los borrados | Firmware parcial o ausente | No intentar arranque normal; mantener alimentación y reflashear desde EDL |
+| Durante las programaciones | Contenido incoherente | Repetir el paquete completo desde EDL, nunca una imagen aislada |
+| Después de programar, antes de reiniciar | Contenido posiblemente completo | Capturar el estado; usar únicamente el reinicio previsto por Firehose |
+| Reinicia pero no enumera como `2c7c:6008` | Arranque o USB no recuperados | Buscar `05c6:9008`; no repetir ciclos indiscriminados |
+| Arranca, pero continúa en RmNet | Flasheo válido sin restaurar MBIM | No reflashear otra vez automáticamente; estudiar el valor resultante |
+
+Riesgos que el paquete firmado no elimina:
+
+- pérdida de alimentación, suspensión del portátil o desconexión USB;
+- imposibilidad de volver a EDL si el método de entrada inicial era accidental;
+- pérdida de datos persistentes que la orden especial de Quectel pueda borrar;
+- que la composición predeterminada del paquete siga siendo RmNet;
+- que la asociación entre el dispositivo de ejecución, el CAB y `05c6:9008`
+  se pierda durante el cambio de identidad USB;
+- que una herramienta genérica ignore o interprete mal la orden especial de
+  `rawdata`.
+
+Por el último motivo, `qc-firehose` de fwupd es preferible a una ejecución
+genérica con `qdl`: se ha verificado en su código que comprende los atributos
+específicos de Quectel presentes en este XML.
+
+## 10. Resultado de las fases 1 y 1.5
+
+Las fases 1 y 1.5 permiten afirmar lo siguiente:
+
+1. El CAB local es el paquete OEM Lenovo/LVFS esperado y su SHA-256 coincide
+   con el nombre de la descarga.
+2. Las firmas y sumas internas son válidas según fwupd/JCat.
+3. El CAB contempla la variante `ROW_Generic_3GPP` de `2c7c:6008`.
+4. La carga Firehose está completa y es internamente coherente.
+5. fwupd 2.0.20 entiende el almacenamiento NAND y la orden especial Quectel
+   de `rawdata` usada por el paquete.
+6. El paquete realiza un reflasheo amplio, no una simple actualización de una
+   partición: borra cargadores, sistemas de archivos, firmware de radio y
+   datos de usuario antes de reconstruirlos.
+7. El CAB 01.017 se selecciona correctamente en emulación con la identidad
+   exacta `ROW_GENERIC_3GPP`.
+8. La ruta soportada específicamente para la EM061K-GL es MBIM QDU -> EDL; la
+   ruta QCDM sólo existe si el módem ya publica un puerto QCDM válido.
+9. No existe aún una ruta segura y reproducible desde el estado real actual
+   hasta EDL, porque el módem no publica MBIM, QCDM ni AT.
+10. La ausencia de la GUID de operador no es un fallo aleatorio: ModemManager
+    la omite por diseño en Quectel QMI. fwupd tampoco implementa la transición
+    Firehose/Sahara desde un puerto QMI, por lo que forzar la GUID no resuelve
+    el bloqueo de transporte.
+11. La documentación pública de hardware no aporta una señal física EDL
+    validada para esta tarjeta.
+
+Conclusión: **el artefacto es apto para seguir preparando el procedimiento,
+pero el sistema todavía no está listo para ejecutarlo**.
+
+## 11. Condiciones obligatorias antes de la fase operativa
+
+Todas deben quedar resueltas y documentadas:
+
+1. Obtener una entrada en `05c6:9008` específica para la EM061K-GL,
+   reproducible y reversible, sin aplicar instrucciones de otro modelo.
+2. Demostrar que, tras entrar y salir de EDL sin borrar, el módem vuelve a
+   `2c7c:6008`.
+3. Verificar que `firehose-prog.mbn` es aceptado por Sahara en esta unidad antes
+   de autorizar cualquier `erase`.
+4. Conseguir que el dispositivo real tenga un transporte que fwupd pueda usar
+   con Firehose/Sahara. Añadir sólo la GUID de
+   `CARRIER_ROW_GENERIC_3GPP` no cumple esta condición.
+5. **Cumplida en la fase 1.5:** fwupd selecciona en emulación el CAB 01.017 con
+   la identidad exacta `ROW_GENERIC_3GPP` y alcanza la transferencia Firehose.
+6. Determinar si puede obtenerse una copia de seguridad de las regiones
+   persistentes antes del borrado y cómo se restauraría. Si no es posible,
+   registrar expresamente que el proceso carece de copia de seguridad.
+7. Definir una prueba de presencia de `05c6:9008` y un procedimiento de
+   reintento que no dependa del arranque normal del firmware.
+8. Preparar el portátil con alimentación de red y batería suficiente, sin
+   suspensión, hibernación, apagado automático ni reinicios pendientes.
+9. Detener de forma controlada ModemManager y cualquier cliente que pueda
+   reclamar el puerto, conservando el procedimiento exacto de restauración.
+10. Obtener una autorización separada y explícita para iniciar el flasheo.
+
+Una instrucción de puente físico sólo será aceptable si procede de la
+documentación eléctrica exacta de la EM061K-GL o de una identificación
+inequívoca de sus señales. Las referencias de otros módulos Quectel a
+`USB_BOOT`, `VDD_EXT` o 1,8 V no se pueden trasladar a esta tarjeta.
+
+El documento público *EM061K-GL Hardware Design V1.0* no define una señal
+`USB_BOOT` ni un procedimiento de modo descarga. Identifica el pin 67 como
+`RESET#`, el pin 6 como `FULL_CARD_POWER_OFF#` y marca otros contactos como
+reservados; además ordena dejar sin conectar los pines NC/no usados. Ninguna
+de esas señales debe reinterpretarse como EDL. El esquema
+`EM061K-GL_SCH_V1.1` aparece en expedientes FCC sólo como documento
+confidencial. En consecuencia, no hay un puente físico público y validado que
+pueda probarse de forma responsable.
+
+## 12. Comprobaciones sin escritura usadas en las fases 1 y 1.5
+
+Las operaciones principales fueron:
+
+```bash
+sha256sum RUTA_AL_CAB
+cabextract -t RUTA_AL_CAB
+fwupdmgr get-details RUTA_AL_CAB
+fwupdtool get-details RUTA_AL_CAB
+unzip -t firmware.zip
+mmcli -m 0 --firmware-status
+```
+
+La extracción se hizo en un directorio temporal y no alteró el CAB original.
+Los análisis adicionales se limitaron al XML, a la estructura ELF, a las
+sumas de los archivos y al código fuente correspondiente a fwupd 2.0.20 y
+ModemManager. En la fase 1.5 también se utilizó la traza oficial de emulación;
+el CAB 01.017 sólo se entregó al dispositivo ficticio.
+
+## 13. Referencias
+
+- [fwupd: complemento ModemManager](https://fwupd.github.io/libfwupdplugin/modem-manager-README.html)
+- [fwupd 2.0.20: complemento Qualcomm Firehose](https://github.com/fwupd/fwupd/tree/2.0.20/plugins/qc-firehose)
+- [fwupd 2.0.20: mapa de puertos y métodos de ModemManager](https://github.com/fwupd/fwupd/blob/2.0.20/plugins/modem-manager/fu-mm-backend.c)
+- [fwupd 2.0.20: entrada MBIM QDU en EDL](https://github.com/fwupd/fwupd/blob/2.0.20/plugins/modem-manager/fu-mm-mbim-device.c)
+- [fwupd 2.0.20: cambio QCDM a EDL](https://github.com/fwupd/fwupd/blob/2.0.20/plugins/modem-manager/fu-mm-qcdm-device.c)
+- [fwupd 2.0.20: implementación Firehose](https://github.com/fwupd/fwupd/blob/2.0.20/plugins/qc-firehose/fu-qc-firehose-impl.c)
+- [fwupd 2.0.20: prueba oficial Lenovo EM061KGL MBIM -> EDL](https://github.com/fwupd/fwupd/blob/2.0.20/plugins/modem-manager/tests/lenovo-em061kgl-mbim.json)
+- [ModemManager 1.24.0: Quectel QMI excluye el operador](https://gitlab.freedesktop.org/mobile-broadband/ModemManager/-/blob/1.24.0/src/plugins/quectel/mm-broadband-modem-qmi-quectel.c)
+- [ModemManager 1.24.0: Quectel MBIM incluye el operador](https://gitlab.freedesktop.org/mobile-broadband/ModemManager/-/blob/1.24.0/src/plugins/quectel/mm-broadband-modem-mbim-quectel.c)
+- [Qualcomm: qdlrs](https://github.com/qualcomm/qdlrs/)
+- [Quectel: EM061K-GL](https://www.quectel.com/product/lte-a-em061k-gl/)
+- [Quectel EM061K-GL Hardware Design V1.0 (copia pública)](https://manuals.plus/m/e18f512a90287586c1ed3ebefb801bebea545d9269a3ac4d2c2df14e90adb322.pdf)
+- [FCC ID PU5TP00137E: expediente Lenovo](https://fccid.io/PU5TP00137E)
+- [Foro de Quectel: solicitud de instrucciones oficiales para EM061K-GL](https://forums.quectel.com/t/em061k-gl-firmware-official-flashing-instructions/53399)
+- [Foro de Quectel: no modificar pines M.2 sin validación](https://forums.quectel.com/t/em061k-gl-disappears-from-usb-bus-after-warm-reboot-linux-requires-cold-boot/57554)
+
+## 14. Historial
+
+- **16 de agosto de 2026 — Fase 1:** se validaron el CAB, sus firmas, la
+  compatibilidad de variante, el programador y las operaciones del XML. Se
+  identificaron como bloqueos la ausencia de QCDM/entrada EDL validada y la
+  falta de coincidencia automática del dispositivo en fwupd. No se escribió
+  el módem.
+- **16 de agosto de 2026 — Fase 1.5:** se demostró que ModemManager omite el
+  operador por diseño en Quectel QMI y que fwupd no admite Firehose/Sahara
+  desde el puerto QMI actual. La traza oficial confirmó la ruta MBIM QDU ->
+  EDL. El CAB 01.017 fue seleccionado en emulación con
+  `ROW_GENERIC_3GPP`; no se abrió ni se modificó el módem real. La entrada EDL
+  sigue sin estar resuelta y la decisión continúa siendo **NO-GO**.

@@ -1,0 +1,701 @@
+#!/usr/bin/env python3
+"""Prueba temporal: reinicia físicamente la EM061K y consulta usbnet por MBIM.
+
+No cambia ningún ajuste persistente. Combina el reinicio ACPI de la ranura WWAN
+con la política de acceso USB temporal de SPICE. El puerto USB permanece
+reclamado y apagado durante el reinicio para impedir que QMI llegue primero al
+proceso interno ``mbimd`` del módem.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import fcntl
+import os
+import runpy
+import select
+import struct
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+
+VID_QUECTEL = 0x2C7C
+PID_EM061K = 0x6008
+UUID_QDU = bytes.fromhex("5f0127649d57f5488c54f43ed1e76f83")
+RUTA_HERRAMIENTA = Path(__file__).with_name("cambiar-usbnet-em061k.py")
+RUTA_AUXILIAR_ACL = Path("/usr/libexec/spice-client-glib-usb-acl-helper")
+RUTA_AJUSTE_WWAN = Path(
+    "/sys/class/firmware-attributes/thinklmi/attributes/"
+    "WirelessWANAccess/current_value"
+)
+RUTA_EC_IO = Path("/sys/kernel/debug/ec/ec0/io")
+RUTA_EC_ESCRITURA = Path("/sys/module/ec_sys/parameters/write_support")
+DESPLAZAMIENTO_WFWU = 0xD8
+SECUENCIA_REINICIO_WWAN = (
+    (0x88, 0.030),
+    (0x66, 0.010),
+    (0x44, 0.500),
+    (0x33, 0.030),
+    (0x55, 0.070),
+    (0x77, 0.000),
+)
+
+
+class TransferenciaControlUsb(ctypes.Structure):
+    _fields_ = [
+        ("tipo_solicitud", ctypes.c_ubyte),
+        ("solicitud", ctypes.c_ubyte),
+        ("valor", ctypes.c_ushort),
+        ("indice", ctypes.c_ushort),
+        ("longitud", ctypes.c_ushort),
+        ("espera_ms", ctypes.c_uint),
+        ("datos", ctypes.c_void_p),
+    ]
+
+
+def ioc(direccion: int, tipo: int, numero: int, tamano: int) -> int:
+    return (direccion << 30) | (tamano << 16) | (tipo << 8) | numero
+
+
+USBDEVFS_CONTROL = ioc(3, ord("U"), 0, ctypes.sizeof(TransferenciaControlUsb))
+USBDEVFS_SETCONFIGURATION = ioc(2, ord("U"), 5, ctypes.sizeof(ctypes.c_uint))
+USBDEVFS_CLAIM_PORT = ioc(2, ord("U"), 24, ctypes.sizeof(ctypes.c_uint))
+USBDEVFS_RELEASE_PORT = ioc(2, ord("U"), 25, ctypes.sizeof(ctypes.c_uint))
+
+
+class AclUsbTemporal:
+    """Mantiene una ACL de lectura y escritura mientras el auxiliar está vivo."""
+
+    def __init__(self, bus: int, numero: int):
+        if not RUTA_AUXILIAR_ACL.is_file():
+            raise RuntimeError(f"No existe {RUTA_AUXILIAR_ACL}")
+        self.proceso = subprocess.Popen(
+            [str(RUTA_AUXILIAR_ACL)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        assert self.proceso.stdin is not None
+        assert self.proceso.stdout is not None
+        self.proceso.stdin.write(f"{bus} {numero}\n")
+        self.proceso.stdin.flush()
+        legibles, _, _ = select.select([self.proceso.stdout], [], [], 15)
+        if not legibles:
+            self.cerrar()
+            raise TimeoutError("El auxiliar de ACL USB no respondió")
+        respuesta = self.proceso.stdout.readline().strip()
+        if respuesta != "SUCCESS":
+            self.cerrar()
+            raise RuntimeError(f"El auxiliar de ACL USB devolvió: {respuesta}")
+
+    def cerrar(self) -> None:
+        proceso = getattr(self, "proceso", None)
+        if proceso is None:
+            return
+        if proceso.stdin is not None and not proceso.stdin.closed:
+            proceso.stdin.close()
+        try:
+            proceso.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proceso.terminate()
+            proceso.wait(timeout=5)
+        self.proceso = None
+
+
+class ControlPuertoHub:
+    """Envía solicitudes estándar al puerto exacto de un concentrador USB."""
+
+    def __init__(self, ruta: str, puerto: int):
+        self.ruta = ruta
+        self.puerto = puerto
+        self.fd = os.open(ruta, os.O_RDWR | os.O_CLOEXEC)
+
+    def _control(
+        self,
+        tipo: int,
+        solicitud: int,
+        valor: int,
+        longitud: int = 0,
+    ) -> bytes:
+        buffer = (ctypes.c_ubyte * max(1, longitud))()
+        transferencia = TransferenciaControlUsb(
+            tipo,
+            solicitud,
+            valor,
+            self.puerto,
+            longitud,
+            3000,
+            ctypes.addressof(buffer),
+        )
+        cantidad = fcntl.ioctl(self.fd, USBDEVFS_CONTROL, transferencia)
+        return bytes(buffer[:cantidad])
+
+    def estado(self) -> tuple[int, int]:
+        datos = self._control(0xA3, 0, 0, 4)
+        if len(datos) != 4:
+            raise RuntimeError(f"Estado USB inesperado: {datos.hex()}")
+        return struct.unpack("<HH", datos)
+
+    def alimentar(self, encendido: bool) -> None:
+        # Solicitudes estándar SET_FEATURE/CLEAR_FEATURE, PORT_POWER = 8.
+        self._control(0x23, 3 if encendido else 1, 8)
+
+    def reclamar(self) -> None:
+        numero = bytearray(struct.pack("I", self.puerto))
+        fcntl.ioctl(self.fd, USBDEVFS_CLAIM_PORT, numero, True)
+
+    def liberar(self) -> None:
+        numero = bytearray(struct.pack("I", self.puerto))
+        fcntl.ioctl(self.fd, USBDEVFS_RELEASE_PORT, numero, True)
+
+    def cerrar(self) -> None:
+        if getattr(self, "fd", -1) >= 0:
+            os.close(self.fd)
+            self.fd = -1
+
+
+class ControlEcTemporal:
+    """Ejecuta la secuencia WWAN del BIOS sobre el controlador EC."""
+
+    def __init__(self):
+        auxiliar_sudo = os.environ.get("SUDO_ASKPASS")
+        if not sys.stdin.isatty() and not auxiliar_sudo:
+            raise RuntimeError(
+                "La prueba necesita una terminal o SUDO_ASKPASS para autenticar sudo"
+            )
+        self.sudo = ["sudo"] + (["-A"] if auxiliar_sudo else [])
+        subprocess.run([*self.sudo, "-v"], check=True)
+        self.escritura_habilitada = False
+
+    def _leer_root(self, ruta: Path) -> str:
+        return subprocess.run(
+            [*self.sudo, "-n", "/usr/bin/cat", str(ruta)],
+            stdout=subprocess.PIPE,
+            text=True,
+            check=True,
+        ).stdout.strip()
+
+    def _escribir_soporte(self, valor: str) -> None:
+        subprocess.run(
+            [*self.sudo, "-n", "/usr/bin/tee", str(RUTA_EC_ESCRITURA)],
+            input=valor + "\n",
+            text=True,
+            stdout=subprocess.DEVNULL,
+            check=True,
+        )
+        self.escritura_habilitada = valor == "Y"
+
+    def _leer_wfwu(self) -> int:
+        datos = subprocess.run(
+            [
+                *self.sudo,
+                "-n",
+                "/usr/bin/dd",
+                f"if={RUTA_EC_IO}",
+                "bs=1",
+                f"skip={DESPLAZAMIENTO_WFWU}",
+                "count=1",
+                "status=none",
+            ],
+            stdout=subprocess.PIPE,
+            check=True,
+        ).stdout
+        if len(datos) != 1:
+            raise RuntimeError(f"La lectura de WFWU devolvió {len(datos)} bytes")
+        return datos[0]
+
+    def _escribir_wfwu(self, valor: int) -> None:
+        subprocess.run(
+            [
+                *self.sudo,
+                "-n",
+                "/usr/bin/dd",
+                f"of={RUTA_EC_IO}",
+                "bs=1",
+                f"seek={DESPLAZAMIENTO_WFWU}",
+                "count=1",
+                "conv=notrunc",
+                "status=none",
+            ],
+            input=bytes([valor]),
+            check=True,
+        )
+
+    def comprobar(self) -> None:
+        fabricante = Path("/sys/class/dmi/id/sys_vendor").read_text().strip()
+        producto = Path("/sys/class/dmi/id/product_name").read_text().strip()
+        bios = Path("/sys/class/dmi/id/bios_version").read_text().strip()
+        if fabricante != "LENOVO" or producto != "21SECTO1WW":
+            raise RuntimeError(
+                f"Esta secuencia no corresponde al equipo {fabricante} {producto}"
+            )
+        if not bios.startswith("R2VET20W (1.20"):
+            raise RuntimeError(f"La versión de BIOS no validada es {bios!r}")
+        if self._leer_root(RUTA_AJUSTE_WWAN) != "Enable":
+            raise RuntimeError("WirelessWANAccess no está habilitado en el BIOS")
+        soporte = RUTA_EC_ESCRITURA.read_text().strip()
+        if soporte != "N":
+            raise RuntimeError(
+                f"ec_sys.write_support ya estaba en {soporte!r}; se esperaba 'N'"
+            )
+        wfwu = self._leer_wfwu()
+        if wfwu != 0:
+            raise RuntimeError(f"WFWU no estaba inactivo: 0x{wfwu:02x}")
+        print(
+            f"Equipo y BIOS validados; WFWU=0x{wfwu:02x}; "
+            "ec_sys.write_support=N",
+            flush=True,
+        )
+
+    def reiniciar(self) -> None:
+        if RUTA_EC_ESCRITURA.read_text().strip() != "N":
+            raise RuntimeError("La escritura EC ya estaba habilitada antes del reinicio")
+        try:
+            self._escribir_soporte("Y")
+            if RUTA_EC_ESCRITURA.read_text().strip() != "Y":
+                raise RuntimeError("No se habilitó la escritura temporal de ec_sys")
+            for valor, pausa in SECUENCIA_REINICIO_WWAN:
+                self._escribir_wfwu(valor)
+                if pausa:
+                    time.sleep(pausa)
+        finally:
+            self._escribir_soporte("N")
+        if RUTA_EC_ESCRITURA.read_text().strip() != "N":
+            raise RuntimeError("ec_sys.write_support no volvió a 'N'")
+        print(
+            "Secuencia OEM WFWU 88-66-44-33-55-77 ejecutada; "
+            "ec_sys.write_support restaurado a N",
+            flush=True,
+        )
+
+    def cerrar(self) -> None:
+        if getattr(self, "escritura_habilitada", False):
+            self._escribir_soporte("N")
+
+
+class ModemManagerTemporal:
+    """Detiene ModemManager y al terminar restaura su estado inicial."""
+
+    def __init__(self, sudo: list[str]):
+        self.sudo = sudo
+        self.estaba_activo = (
+            subprocess.run(
+                ["systemctl", "is-active", "--quiet", "ModemManager.service"]
+            ).returncode
+            == 0
+        )
+        self.detenido_por_la_prueba = False
+
+    def detener(self) -> None:
+        if not self.estaba_activo:
+            print("ModemManager ya estaba detenido; se conservará ese estado", flush=True)
+            return
+        subprocess.run(
+            [*self.sudo, "-n", "systemctl", "stop", "ModemManager.service"],
+            check=True,
+        )
+        self.detenido_por_la_prueba = True
+        estado = subprocess.run(
+            ["systemctl", "is-active", "ModemManager.service"],
+            stdout=subprocess.PIPE,
+            text=True,
+        ).stdout.strip()
+        if estado == "active":
+            raise RuntimeError("ModemManager continuó activo después de detenerlo")
+        limite = time.monotonic() + 10
+        while time.monotonic() < limite:
+            procesos = [
+                nombre
+                for nombre in ("ModemManager", "qmi-proxy")
+                if subprocess.run(
+                    ["pgrep", "-x", nombre],
+                    stdout=subprocess.DEVNULL,
+                ).returncode
+                == 0
+            ]
+            if not procesos:
+                break
+            time.sleep(0.1)
+        else:
+            raise RuntimeError(
+                "Persisten procesos del módem después de detener el servicio: "
+                + ", ".join(procesos)
+            )
+        for nodo in sorted(Path("/dev").glob("cdc-wdm*")):
+            uso = subprocess.run(
+                [*self.sudo, "-n", "/usr/bin/fuser", str(nodo)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            if uso.returncode == 0:
+                raise RuntimeError(
+                    f"{nodo} continúa abierto por los procesos {uso.stdout.strip()}"
+                )
+            if uso.returncode != 1:
+                raise RuntimeError(
+                    f"No se pudo comprobar el uso de {nodo}: {uso.stderr.strip()}"
+                )
+        print(
+            f"ModemManager detenido; {estado or 'estado desconocido'}; "
+            "sin qmi-proxy ni nodos WDM abiertos",
+            flush=True,
+        )
+
+    def restaurar(self) -> None:
+        if not self.detenido_por_la_prueba:
+            return
+        subprocess.run(
+            [*self.sudo, "-n", "systemctl", "start", "ModemManager.service"],
+            check=True,
+        )
+        self.detenido_por_la_prueba = False
+        print("ModemManager restaurado y activo", flush=True)
+
+
+def encontrar_modem() -> Path | None:
+    for dispositivo in Path("/sys/bus/usb/devices").glob("*"):
+        try:
+            vid = int((dispositivo / "idVendor").read_text().strip(), 16)
+            pid = int((dispositivo / "idProduct").read_text().strip(), 16)
+        except (FileNotFoundError, PermissionError, ValueError):
+            continue
+        if (vid, pid) == (VID_QUECTEL, PID_EM061K):
+            return dispositivo
+    return None
+
+
+def esperar_modem(presente: bool, espera: float) -> Path | None:
+    limite = time.monotonic() + espera
+    while time.monotonic() < limite:
+        dispositivo = encontrar_modem()
+        if bool(dispositivo) == presente:
+            return dispositivo
+        time.sleep(0.01)
+    return encontrar_modem()
+
+
+def esperar_nueva_enumeracion(devnum_anterior: int, espera: float) -> Path | None:
+    limite = time.monotonic() + espera
+    candidato: tuple[str, int] | None = None
+    estable_desde = 0.0
+    while time.monotonic() < limite:
+        dispositivo = encontrar_modem()
+        if dispositivo is not None:
+            try:
+                devnum = int((dispositivo / "devnum").read_text().strip())
+            except (FileNotFoundError, ValueError):
+                pass
+            else:
+                nombre = dispositivo.name
+                actual = (nombre, devnum)
+                listo = (
+                    devnum != devnum_anterior
+                    and Path(nodo_usb(dispositivo)).exists()
+                )
+                if listo:
+                    if actual != candidato:
+                        candidato = actual
+                        estable_desde = time.monotonic()
+                    elif time.monotonic() - estable_desde >= 0.5:
+                        return dispositivo
+                else:
+                    candidato = None
+        time.sleep(0.01)
+    return None
+
+
+def configurar_dispositivo_usb(ruta: str) -> None:
+    fd = os.open(ruta, os.O_RDWR | os.O_CLOEXEC)
+    try:
+        configuracion = bytearray(struct.pack("I", 1))
+        fcntl.ioctl(fd, USBDEVFS_SETCONFIGURATION, configuracion, True)
+    finally:
+        os.close(fd)
+
+
+def esperar_interfaces(dispositivo: Path, espera: float) -> None:
+    limite = time.monotonic() + espera
+    nombre = dispositivo.name
+    interfaz_0 = dispositivo.parent / f"{nombre}:1.0"
+    interfaz_2 = dispositivo.parent / f"{nombre}:1.2"
+    while time.monotonic() < limite:
+        try:
+            configuracion = (dispositivo / "bConfigurationValue").read_text().strip()
+        except FileNotFoundError:
+            configuracion = ""
+        if configuracion == "1" and interfaz_0.is_dir() and interfaz_2.is_dir():
+            if (interfaz_0 / "driver").exists() or (interfaz_2 / "driver").exists():
+                raise RuntimeError("Una interfaz obtuvo controlador pese al puerto reclamado")
+            return
+        time.sleep(0.01)
+    raise TimeoutError("No aparecieron MI_00 y MI_02 tras seleccionar la configuración 1")
+
+
+def nodo_usb(dispositivo: Path) -> str:
+    bus = int((dispositivo / "busnum").read_text().strip())
+    numero = int((dispositivo / "devnum").read_text().strip())
+    return f"/dev/bus/usb/{bus:03d}/{numero:03d}"
+
+
+def estados_recurso(acpi: Path) -> str:
+    estados = []
+    for ruta in sorted(acpi.glob("power_resources_*/LNXPOWER:*/status")):
+        try:
+            estados.append(f"{ruta.parent.parent.name}={ruta.read_text().strip()}")
+        except OSError as exc:
+            estados.append(f"{ruta.parent.parent.name}=error:{exc.errno}")
+    return ", ".join(estados) if estados else "sin estado expuesto"
+
+
+def recibir_mbim(transporte, transaccion: int, tipo: int, espera: float) -> bytes:
+    limite = time.monotonic() + espera
+    vistos = []
+    while time.monotonic() < limite:
+        bruto = transporte.recibir(max(0.1, limite - time.monotonic()))
+        if len(bruto) < 12:
+            vistos.append(bruto.hex())
+            continue
+        tipo_recibido, longitud, txn = struct.unpack_from("<III", bruto)
+        vistos.append(
+            f"tipo=0x{tipo_recibido:08x},longitud={longitud},txn={txn}"
+        )
+        if txn == transaccion and tipo_recibido == tipo:
+            if longitud > len(bruto):
+                raise RuntimeError("La respuesta MBIM está truncada")
+            return bruto[:longitud]
+    raise TimeoutError("No llegó la respuesta MBIM esperada; recibido: " + repr(vistos))
+
+
+def abrir_mbim(transporte) -> None:
+    transaccion = 0x31415926
+    transporte.enviar(struct.pack("<IIII", 1, 16, transaccion, 4096))
+    respuesta = recibir_mbim(transporte, transaccion, 0x80000001, 20)
+    if len(respuesta) < 16:
+        raise RuntimeError("MBIM_OPEN_DONE es demasiado corto")
+    estado = struct.unpack_from("<I", respuesta, 12)[0]
+    if estado != 0:
+        raise RuntimeError(f"MBIM_OPEN_DONE devolvió estado {estado}")
+    print(f"MBIM_OPEN confirmado: {respuesta.hex()}", flush=True)
+
+
+def ejecutar_at_qdu(transporte, orden: str, transaccion: int) -> str:
+    carga = b"\0\0\0\0" + orden.encode("ascii")
+    longitud = 48 + len(carga)
+    solicitud = (
+        struct.pack("<IIIII", 3, longitud, transaccion, 1, 0)
+        + UUID_QDU
+        + struct.pack("<III", 8, 1, len(carga))
+        + carga
+    )
+    transporte.enviar(solicitud)
+    respuesta = recibir_mbim(transporte, transaccion, 0x80000003, 30)
+    if len(respuesta) < 48:
+        raise RuntimeError("MBIM_COMMAND_DONE es demasiado corto")
+    servicio = respuesta[20:36]
+    cid, estado, cantidad = struct.unpack_from("<III", respuesta, 36)
+    if servicio != UUID_QDU or cid != 8:
+        raise RuntimeError("La respuesta no pertenece a QDU/CID 8")
+    if estado != 0:
+        raise RuntimeError(f"QDU/CID 8 devolvió el estado MBIM {estado}")
+    if 48 + cantidad > len(respuesta):
+        raise RuntimeError("La respuesta AT declarada está truncada")
+    carga_respuesta = respuesta[48 : 48 + cantidad]
+    texto = carga_respuesta.replace(b"\0", b"").decode("utf-8", "replace")
+    print(f"MBIM_COMMAND_DONE: {respuesta.hex()}", flush=True)
+    return texto
+
+
+def cerrar_mbim(transporte) -> None:
+    transaccion = 0x31415928
+    transporte.enviar(struct.pack("<III", 2, 12, transaccion))
+    respuesta = recibir_mbim(transporte, transaccion, 0x80000002, 10)
+    print(f"MBIM_CLOSE confirmado: {respuesta.hex()}", flush=True)
+
+
+def main() -> int:
+    dispositivo = encontrar_modem()
+    if dispositivo is None:
+        raise RuntimeError("No se ha encontrado la EM061K 2c7c:6008")
+
+    dispositivo_real = dispositivo.resolve()
+    nombre_usb = dispositivo_real.name
+    sufijo_puerto = nombre_usb.rsplit("-", 1)[-1]
+    if "." in sufijo_puerto or not sufijo_puerto.isdecimal():
+        raise RuntimeError(f"El módem no está conectado directamente: {nombre_usb}")
+    numero_puerto = int(sufijo_puerto)
+    devnum_anterior = int((dispositivo_real / "devnum").read_text().strip())
+    concentrador = dispositivo_real.parent
+    bus_hub = int((concentrador / "busnum").read_text().strip())
+    numero_hub = int((concentrador / "devnum").read_text().strip())
+    ruta_hub = f"/dev/bus/usb/{bus_hub:03d}/{numero_hub:03d}"
+    acpi = (dispositivo.resolve() / "firmware_node").resolve()
+    ruta_acpi = (acpi / "path").read_text().strip()
+    if numero_puerto != 4 or not ruta_acpi.endswith(".PRT4"):
+        raise RuntimeError(f"El nodo ACPI inesperado es {(acpi / 'path').read_text()!r}")
+    interfaz_0 = dispositivo_real.parent / f"{nombre_usb}:1.0"
+    if (interfaz_0 / "driver").exists():
+        controlador = (interfaz_0 / "driver").resolve().name
+        print(
+            f"MI_00 está asociada inicialmente a {controlador}; "
+            "se liberará al cortar el puerto",
+            flush=True,
+        )
+
+    modulo = runpy.run_path(str(RUTA_HERRAMIENTA), run_name="herramienta_em061k")
+    transporte = None
+    acl_hub = None
+    acl_modem = None
+    control_hub = None
+    control_ec = None
+    servicio_modemmanager = None
+    puerto_alimentado = True
+    puerto_reclamado = False
+    reinicio_ec_realizado = False
+    devnum_referencia = devnum_anterior
+    try:
+        control_ec = ControlEcTemporal()
+        control_ec.comprobar()
+        servicio_modemmanager = ModemManagerTemporal(control_ec.sudo)
+        servicio_modemmanager.detener()
+        acl_hub = AclUsbTemporal(bus_hub, numero_hub)
+        control_hub = ControlPuertoHub(ruta_hub, numero_puerto)
+        estado, cambios = control_hub.estado()
+        if estado & 0x0103 != 0x0103:
+            raise RuntimeError(
+                f"El estado inicial del puerto 4 no es conectado/activo/alimentado: "
+                f"0x{estado:04x}"
+            )
+        print(f"Concentrador seleccionado: {ruta_hub}, puerto {numero_puerto}", flush=True)
+        print(f"Estado inicial del puerto: 0x{estado:04x}; cambios: 0x{cambios:04x}", flush=True)
+        print(f"Nodo ACPI: {ruta_acpi}", flush=True)
+        print(f"WWPR antes del corte: {estados_recurso(acpi)}", flush=True)
+        control_hub.reclamar()
+        puerto_reclamado = True
+        print("Puerto 4 reclamado temporalmente mediante USBDEVFS_CLAIM_PORT", flush=True)
+
+        puerto_alimentado = False
+        control_hub.alimentar(False)
+        limite_corte = time.monotonic() + 10
+        while time.monotonic() < limite_corte:
+            estado, cambios = control_hub.estado()
+            if not estado & 0x0100:
+                break
+            time.sleep(0.1)
+        else:
+            raise RuntimeError("El puerto mantuvo activo el bit USB PORT_POWER")
+        time.sleep(1)
+        estado, cambios = control_hub.estado()
+        print(f"Estado durante el corte: 0x{estado:04x}; cambios: 0x{cambios:04x}", flush=True)
+        recursos_cortados = estados_recurso(acpi)
+        print(f"WWPR durante el corte: {recursos_cortados}", flush=True)
+        if "=1" in recursos_cortados:
+            raise RuntimeError("El recurso ACPI WWPR no quedó apagado")
+
+        control_ec.reiniciar()
+        reinicio_ec_realizado = True
+        time.sleep(1)
+        control_hub.alimentar(True)
+        puerto_alimentado = True
+        dispositivo = esperar_nueva_enumeracion(devnum_anterior, 60)
+        if dispositivo is None:
+            raise RuntimeError("El módem no obtuvo una enumeración USB nueva")
+        bus_modem = int((dispositivo / "busnum").read_text().strip())
+        numero_modem = int((dispositivo / "devnum").read_text().strip())
+        devnum_referencia = numero_modem
+        acl_modem = AclUsbTemporal(bus_modem, numero_modem)
+        configurar_dispositivo_usb(nodo_usb(dispositivo))
+        esperar_interfaces(dispositivo, 10)
+        print(
+            f"Módem enumerado de nuevo como {nodo_usb(dispositivo)}; "
+            "configuración 1 seleccionada e interfaces sin controlador",
+            flush=True,
+        )
+        estado, cambios = control_hub.estado()
+        print(f"Estado tras encender: 0x{estado:04x}; cambios: 0x{cambios:04x}", flush=True)
+        print(f"WWPR tras encender: {estados_recurso(acpi)}", flush=True)
+
+        # MI_00 era la interfaz de control cuando la tarjeta publicaba MBIM.
+        # Las pruebas anteriores usaron MI_02 (GPS/QMUX), por lo que no
+        # comprobaban si el primer mensaje MBIM era aceptado por su interfaz
+        # de control original.
+        transporte = modulo["TransporteUsbControl"](nodo_usb(dispositivo), 0)
+        abrir_mbim(transporte)
+        respuesta_at = ejecutar_at_qdu(
+            transporte, 'AT+QCFG="usbnet"', 0x31415927
+        )
+        print("Respuesta AT inocua:", flush=True)
+        print(respuesta_at.replace("\r", ""), flush=True)
+        modo = modulo["_extraer_modo"](respuesta_at)
+        if modo != 0:
+            raise RuntimeError(
+                f"La consulta devolvió usbnet={modo}; se esperaba usbnet=0"
+            )
+        print("Modo usbnet actual confirmado: 0 (RmNet)", flush=True)
+        cerrar_mbim(transporte)
+        return 0
+    finally:
+        if transporte is not None:
+            transporte.cerrar()
+        if puerto_reclamado and control_hub is not None:
+            print(
+                "Restaurando el transporte QMI mediante un último reinicio físico...",
+                flush=True,
+            )
+            try:
+                if puerto_alimentado:
+                    puerto_alimentado = False
+                    control_hub.alimentar(False)
+                    time.sleep(1)
+                if reinicio_ec_realizado and control_ec is not None:
+                    try:
+                        control_ec.reiniciar()
+                        time.sleep(1)
+                    except Exception as exc:
+                        print(
+                            f"ADVERTENCIA: falló el reinicio EC de restauración: {exc}",
+                            file=sys.stderr,
+                        )
+            finally:
+                try:
+                    control_hub.liberar()
+                    puerto_reclamado = False
+                finally:
+                    control_hub.alimentar(True)
+                    puerto_alimentado = True
+                    dispositivo_restaurado = esperar_nueva_enumeracion(
+                        devnum_referencia, 60
+                    )
+                    if dispositivo_restaurado is not None:
+                        print(
+                            f"Módem restaurado como {nodo_usb(dispositivo_restaurado)}",
+                            flush=True,
+                        )
+        if acl_modem is not None:
+            acl_modem.cerrar()
+        if not puerto_alimentado and control_hub is not None:
+            try:
+                control_hub.alimentar(True)
+            except OSError as exc:
+                print(f"ADVERTENCIA: no se pudo reactivar el puerto: {exc}", file=sys.stderr)
+        if control_hub is not None:
+            control_hub.cerrar()
+        if acl_hub is not None:
+            acl_hub.cerrar()
+        if control_ec is not None:
+            control_ec.cerrar()
+        if servicio_modemmanager is not None:
+            servicio_modemmanager.restaurar()
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except KeyboardInterrupt:
+        raise SystemExit(130)
+    except Exception as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1)

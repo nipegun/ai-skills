@@ -1,0 +1,201 @@
+{
+  "version": "EM061KGLAAR01A02M2G_01.017.01.017",
+  "source": "F08",
+  "cab": {
+    "bytes": 83171378,
+    "sha256": "0c8e154a5ec1f7daf10189ab74dd837e1018823f051d13a2c613647f1832ebfc"
+  },
+  "sector_bytes": 2048,
+  "pages_per_block": 64,
+  "physical_partition": 0,
+  "planned_backup_sectors": 131072,
+  "rawdata": {
+    "a_rawdata_start_sector": "13952",
+    "b_rawdata_num_sector": "512",
+    "c_project_name": "EM061KGL",
+    "d_project_type": "STD",
+    "vendor": "quectel"
+  },
+  "files": {
+    "partition_complete_p2K_b128K.mbn": {
+      "bytes": 8192,
+      "sha256": "830f3e82653412ac4e5fdb732328bbaa8a5894ed4a4024a5acdc3c34c803aaeb"
+    },
+    "tz.mbn": {
+      "bytes": 1034240,
+      "sha256": "f400312ba3e47d3fb0318d209d90dff6a6b0f0c6f4ea163a65fafc0871afceb9"
+    },
+    "devcfg.mbn": {
+      "bytes": 40960,
+      "sha256": "17108fc8a4ed119cf9163beecbeb909fc9a6d5ce579942a02fd671c80f9cec94"
+    },
+    "rpm.mbn": {
+      "bytes": 167936,
+      "sha256": "e5acfaed2d18a426d1bb41a7ffca605c4bb2ce382028bb712d686c04e34a3ffb"
+    },
+    "appsboot.mbn": {
+      "bytes": 595968,
+      "sha256": "6fe169ebd3849dab76cfd24cc2a39c991b57202e70471ff3093a5696e954d0b5"
+    },
+    "sdxnightjar-boot.img": {
+      "bytes": 8343552,
+      "sha256": "6982cbfbd950f14bd98ffecb02a9dac7ccf98aed07efedbb8864c8fc62ac60b1"
+    },
+    "NON-HLOS.ubi": {
+      "bytes": 38404096,
+      "sha256": "77e7483b77fc3265e4b13390eac647194608e3a21459d1003250a0443a127593"
+    },
+    "sdxnightjar-recoveryfs.ubi": {
+      "bytes": 11796480,
+      "sha256": "60704fa96cab56f55ffc867457b7f79ac5cef16fe33030a6a8a6391151bf0bc3"
+    },
+    "ql-mbn.ubi": {
+      "bytes": 2883584,
+      "sha256": "a44403636dd2bb42cc705b5af8f9d94d042dbcafcc40f2f47fba6e878b7463a0"
+    },
+    "sdxnightjar-sysfs.ubi": {
+      "bytes": 42729472,
+      "sha256": "b175c50551837a60f5fd57e1ff337888ccb8272e5ffde21824f94b6c41976252"
+    },
+    "usrdata.ubi": {
+      "bytes": 1966080,
+      "sha256": "aaad9d19c39eab5d5714f7662e605f03973018fd5bb223093cf5b00153ba6676"
+    },
+    "sbl1.mbn": {
+      "bytes": 247808,
+      "sha256": "654f718bc8bd466e4c9eaddea91e3774e2698c2c851aee5b42a2751cf3557fd2"
+    },
+    "firehose-rawprogram.xml": {
+      "bytes": 4207,
+      "sha256": "7f9963e318f4e9c10481aad0b499cd3a174962b612d2fb796791419a90b6796e"
+    },
+    "firehose-prog.mbn": {
+      "bytes": 141676,
+      "sha256": "60372b8c6efbc830cb40c3e066001f7bf8cc4b3881f25f543ece8cb7908bbddc"
+    }
+  },
+  "erases": [
+    {
+      "start_sector": 0,
+      "num_partition_sectors": 640
+    },
+    {
+      "start_sector": 640,
+      "num_partition_sectors": 640
+    },
+    {
+      "start_sector": 9984,
+      "num_partition_sectors": 1152
+    },
+    {
+      "start_sector": 11136,
+      "num_partition_sectors": 512
+    },
+    {
+      "start_sector": 14592,
+      "num_partition_sectors": 512
+    },
+    {
+      "start_sector": 15104,
+      "num_partition_sectors": 768
+    },
+    {
+      "start_sector": 15872,
+      "num_partition_sectors": 5632
+    },
+    {
+      "start_sector": 21504,
+      "num_partition_sectors": 28160
+    },
+    {
+      "start_sector": 51968,
+      "num_partition_sectors": 5632
+    },
+    {
+      "start_sector": 57600,
+      "num_partition_sectors": 6912
+    },
+    {
+      "start_sector": 64768,
+      "num_partition_sectors": 5120
+    },
+    {
+      "start_sector": 69888,
+      "num_partition_sectors": 33280
+    },
+    {
+      "start_sector": 103168,
+      "num_partition_sectors": 27904
+    }
+  ],
+  "programs": [
+    {
+      "filename": "partition_complete_p2K_b128K.mbn",
+      "start_sector": 640,
+      "num_partition_sectors": 4
+    },
+    {
+      "filename": "tz.mbn",
+      "start_sector": 9984,
+      "num_partition_sectors": 505
+    },
+    {
+      "filename": "devcfg.mbn",
+      "start_sector": 11136,
+      "num_partition_sectors": 20
+    },
+    {
+      "filename": "rpm.mbn",
+      "start_sector": 14592,
+      "num_partition_sectors": 82
+    },
+    {
+      "filename": "appsboot.mbn",
+      "start_sector": 15104,
+      "num_partition_sectors": 291
+    },
+    {
+      "filename": "sdxnightjar-boot.img",
+      "start_sector": 15872,
+      "num_partition_sectors": 4074
+    },
+    {
+      "filename": "NON-HLOS.ubi",
+      "start_sector": 21504,
+      "num_partition_sectors": 18752
+    },
+    {
+      "filename": "sdxnightjar-boot.img",
+      "start_sector": 51968,
+      "num_partition_sectors": 4074
+    },
+    {
+      "filename": "sdxnightjar-recoveryfs.ubi",
+      "start_sector": 57600,
+      "num_partition_sectors": 5760
+    },
+    {
+      "filename": "ql-mbn.ubi",
+      "start_sector": 64768,
+      "num_partition_sectors": 1408
+    },
+    {
+      "filename": "sdxnightjar-sysfs.ubi",
+      "start_sector": 69888,
+      "num_partition_sectors": 20864
+    },
+    {
+      "filename": "usrdata.ubi",
+      "start_sector": 103168,
+      "num_partition_sectors": 960
+    },
+    {
+      "filename": "sbl1.mbn",
+      "start_sector": 0,
+      "num_partition_sectors": 121
+    }
+  ],
+  "normal_erase_bytes": 239337472,
+  "program_bytes": 116561920,
+  "nota": "Valores de la auditoría histórica; no son firmware, XML ejecutable ni acreditación de una copia NAND real."
+}

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Create Videos from Project"
+  short_description: "Vídeos de proyectos para YouTube y proyectores"
+  default_prompt: "Usa $create-videos-from-project para analizar este repositorio o carpeta y producir vídeos animados de presentación, instalación y uso en 16:9 y 4:3."

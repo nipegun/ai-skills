@@ -1,0 +1,207 @@
+EM061K-GL low-power RmNet problem
+
+
+https://techship.com/support/faq/example-on-how-to-establish-a-data-connection-with-telit-fn980-series-in-linux-using-qmi-rmnet-and-usb-interface/
+
+
+
+• Tenías razón: el EM061K-GL está en RmNet (usbnet=0), no en MBIM. El GPS sí aparece, pero el módem permanece en low-power, por lo que
+  Windows mantiene apagada la radio de software.
+
+  No es posible cambiarlo desde la composición USB actual: no expone MBIM, puerto AT/DM ni un canal QMI autorizado; por eso QSwitch falla.
+  Reinstalar controladores o modificar el APN no lo solucionará.
+
+  La recuperación requiere una placa/adaptador que exponga la UART AT real —no un adaptador M.2–USB convencional— y ejecutar:
+
+  AT+QCFG="usbnet"
+  AT+QCFG="usbnet",2
+  AT+CFUN=1,1
+
+  Después hay que cortar completamente la alimentación y volver a enumerar el dispositivo. usbnet=2 corresponde a MBIM y se guarda
+  persistentemente, según el manual AT oficial de Quectel (https://forums.quectel.com/uploads/short-url/zwVbq0bdsIXR1qTexLq478k8enT.pdf).
+
+  La alternativa es solicitar a Quectel el procedimiento y paquete EDL específico; hay otros EM061K-GL bloqueados exactamente así tras usar
+  usbnet=0, sin una solución pública desde el host en el foro oficial de Quectel
+  (https://forums.quectel.com/t/em061k-gl-firmware-official-flashing-instructions/53399). No forcé firmware genérico ni EDL porque podría
+  inutilizar el módulo.
+
+
+› Que es EDL ?
+
+
+• EDL significa Emergency Download Mode. Es el modo de recuperación de bajo nivel de los módems Qualcomm.
+
+  En ese estado:
+
+  - El módem deja de funcionar como WWAN.
+  - Suele aparecer en Windows como Qualcomm HS-USB QDLoader 9008.
+  - Permite reflashear el firmware aunque no existan puertos AT, MBIM o QMI funcionales.
+  - Accede directamente al almacenamiento interno mediante un cargador firmado, normalmente llamado Firehose programmer.
+
+  Para tu EM061K-GL podría servir para recuperar la configuración MBIM, pero exige el firmware, cargador y herramienta exactos de Quectel.
+  Usar archivos incorrectos puede borrar calibraciones, identidad del módem o dejarlo inutilizable. Por eso la vía segura es conseguir de
+  Quectel/Lenovo el paquete EDL específico; la otra opción sigue siendo acceder a la UART AT y ejecutar AT+QCFG="usbnet",2.
+
+
+
+• Sí, pero para otro objetivo: confirma que RmNet puede utilizarse directamente en Linux mediante QMI/QMAP, sin cambiar necesariamente a
+  MBIM.
+
+  El artículo de Techship
+  (https://techship.com/support/faq/example-on-how-to-establish-a-data-connection-with-telit-fn980-series-in-linux-using-qmi-rmnet-and-usb-interface/)
+  configura:
+
+  - qmi_wwan y /dev/cdc-wdmX
+  - modo raw_ip
+  - una interfaz QMAP virtual
+  - servicios QMI WDA/WDS
+  - APN, dirección IP y rutas
+
+  Nosotros ya conseguimos en Debian la primera parte: /dev/cdc-wdm1, wwan0, comunicación QMI y raw_ip. El bloqueo ocurre antes de lo que
+  resuelve el artículo: su procedimiento exige que el módem esté operativo y registrado. Nuestro EM061K permanece en low-power, sin
+  registrar, y rechaza pasar a online con el error QMI 47.
+
+  Además, los valores del ejemplo son específicos del Telit FN980; no debemos copiar directamente ep-iface-number=2, el APN ni la
+  composición USB.
+
+  Conclusión: es un buen plan B para mantener RmNet y conectarnos desde Debian una vez activada la radio. No proporciona un método para:
+
+  - sacar el EM061K de low-power;
+  - cambiar usbnet=0 a usbnet=2;
+  - ejecutar comandos AT;
+  - entrar en EDL.
+
+  Por tanto, aporta una futura ruta de datos, pero no desbloquea el problema actual.
+
+
+• Sí, pueden comunicarse parcialmente, porque low-power afecta principalmente a la radio celular, no al procesador ni al enlace USB. De
+  hecho, nosotros ya hemos comunicado con el módulo por QMI y obtenido:
+
+  - modelo y versión;
+  - estado de la SIM;
+  - lista de servicios;
+  - estado operativo low-power.
+
+  La falta de UART no impide QMI ni EDL:
+
+  - QMI/QMUX viaja por los pines USB del M.2.
+  - EDL también utiliza USB; al activarse, el dispositivo cambia a 05c6:9008.
+  - UART sería solamente otra vía para enviar comandos AT.
+
+  La duda es si Quectel dispone de una orden o herramienta privada capaz de hacer desde esta composición concreta:
+
+  RmNet/QMUX 2c7c:6008
+          ↓
+        EDL 9008
+
+  Es técnicamente posible que tengan:
+
+  - un servicio QMI propietario no documentado;
+  - una versión interna de QSwitch/QFlash que funcione directamente sobre QMUX;
+  - una orden firmada de recuperación;
+  - una plantilla física que contacte puntos de prueba internos.
+
+  Pero no está demostrado públicamente. En el hilo oficial de Quectel
+  (https://forums.quectel.com/t/em061k-gl-firmware-official-flashing-instructions/53399) envían firmware, herramienta y procedimiento por
+  correo, pero las preguntas específicas sobre recuperar una unidad sin AT/DM/MBIM y forzar 9008 siguen sin respuesta pública clara.
+
+  La pregunta exacta para soporte debería ser:
+
+  > EM061K-GL, VID:PID 2C7C:6008, usbnet=0, solamente MI_00 RmNet y MI_02 QMUX, sin AT, DM ni MBIM. QMI funciona, pero DMS permanece en low-
+  > power y Set Online devuelve error 47. ¿Su herramienta permite la transición QMI/QMUX → EDL 9008? Si no, faciliten el método físico o
+  > fixture oficial para entrar en EDL.
+
+  Por tanto: Quectel sí puede hablar con el módulo por el mismo USB; no sabemos todavía si su herramienta pública puede ejecutar la
+  operación de recuperación necesaria.
+
+
+
+
+
+Crees que Quectel puede comunicarse con el módulo aún estando en RmNet y low-power ? en un puerto m.2 que tampoco exponga UART ?
+
+
+• Sí hay una distinción importante: low-power apaga la radio celular, no necesariamente el procesador ni el USB. Voy a comprobar qué vías de
+  recuperación reconoce públicamente Quectel para esa composición exacta antes de afirmar que disponen de una herramienta privada.
+
+• Searching the web
+
+• Searched the web for https://forums.quectel.com/t/em061k-gl-firmware-official-flashing-instructions/53399
+• Sí, pueden comunicarse parcialmente, porque low-power afecta principalmente a la radio celular, no al procesador ni al enlace USB. De
+  hecho, nosotros ya hemos comunicado con el módulo por QMI y obtenido:
+
+  - modelo y versión;
+  - estado de la SIM;
+  - lista de servicios;
+  - estado operativo low-power.
+
+  La falta de UART no impide QMI ni EDL:
+
+  - QMI/QMUX viaja por los pines USB del M.2.
+  - EDL también utiliza USB; al activarse, el dispositivo cambia a 05c6:9008.
+
+• Sí, podemos intentarlo. Haré primero reversing estático y de solo lectura del paquete OEM y sus herramientas, buscando específicamente la
+  transición RmNet/QMUX → EDL, servicios QMI propietarios, rutas rawdata y cambios de composición USB. No enviaré ninguna trama candidata al
+  módem hasta poder justificar exactamente su formato y efecto.
+
+
+• La vía más prometedora no es buscar texto “AT”, sino seguir tres piezas: el ejecutable que solicita EDL, el programador Firehose firmado y
+  el sistema de archivos Quectel donde se implementan los servicios QMI. Voy a desempaquetarlas en una carpeta temporal; no se tocará el
+  módem.
+
+
+• La primera rutina “secreta” ya está identificada: no usa USB directo; abre un puerto COM de diagnóstico y envía la trama QCDM conocida.
+  Por tanto no atraviesa nuestra composición actual. La siguiente pista es más interesante: el firmware contiene diagrebootapp, un servicio
+  interno del propio módem; voy a extraerlo para ver qué entrada acepta y si puede alcanzarse desde QMUX.
+
+
+
+• El firmware ha revelado una vía mucho más relevante que la rutina DIAG: un servicio interno ql_qmi_service con operaciones remotas de
+  abrir, leer, escribir, borrar y consultar archivos. Si ese servicio está publicado hacia el USB, podría modificar de forma controlada la
+  configuración persistente sin UART ni reflasheo. Voy a reconstruir su identificador QMI, mensajes y restricciones de ruta antes de
+  considerarlo utilizable.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Sí. He analizado la versión exacta instalada, EM061KGLAAR01A02M2G_01.015, obtenida del paquete oficial de LVFS
+  (https://fwupd.org/downloads/d81ba1913b5b7c898f06020d85fe0a7b6d322d94de390e817906c377437543f3-EM061KGLAAR01A02M2G_01.015.01.015.cab). El
+  resultado es: hay mecanismos internos de recuperación, pero ninguno está accesible desde el USB RmNet actual.
+
+  - QMI interno 0xE4: implementa acceso privilegiado a archivos y podría abrir /dev/at_mdm0. Sería la “puerta trasera” ideal, pero el módem
+    no publica ese servicio por USB y rechaza la asignación de cliente en ambas interfaces RmNet.
+
+  - Entrada EDL por teclas: appsboot contiene una combinación interna 0x115 + 0x116 que reinicia con motivo 0xF0000002. No encontré ningún
+    productor de esos eventos ni pines utilizables desde el M.2. Es coherente con que el conector exponga USB y señales de control, pero no
+    UART; véase el diseño de hardware del EM061K (https://device.report/manual/11434918).
+
+  - Contador de reinicios: el SBL contiene código para entrar en descarga tras 25 reinicios anómalos o mediante un flag. Sin embargo, no
+    existe ninguna llamada o referencia estática hacia esa rutina en esta compilación. Por eso no recomiendo probar 25 cortes de
+    alimentación: probablemente no funcionaría y sí podría corromper la memoria.
+
+  - También aparecen rutas EDL-REBOOT mediante MBIM, DIAG y /dev/rebooterdev, pero las tres quedan del lado interno o dependen de interfaces
+    USB que ahora no existen.
+
+  Por tanto, el problema no es localizar el código: lo hemos localizado. Falta un transporte físico o lógico que llegue hasta él. Parchear
+  el firmware tampoco resuelve el círculo, porque para instalar el parche ya necesitaríamos EDL/DM y posiblemente superar la firma de
+  arranque seguro.
+
+  La vía realista es obtener de Quectel el punto de prueba/procedimiento EDL —en casos similares lo facilitan de forma privada
+  (https://forums.quectel.com/t/em061k-gl-firmware-official-flashing-instructions/53399)— o conectar el módulo a una placa de evaluación que
+  exponga su UART/DIAG auténtico. Una vez conseguido AT, bastaría restaurar MBIM con AT+QCFG="usbnet",2 y reiniciar.
+
+
+
